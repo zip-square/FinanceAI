@@ -48,7 +48,13 @@ export default function Register() {
     if (!validate()) return;
 
     try {
-      await register({ fullName, email, password, companyName });
+      const result = await register({ fullName, email, password, companyName });
+      if (result?.requiresEmailConfirmation) {
+        setSuccessMsg(
+          'Account created! Check your email inbox to confirm your address (or confirm the user in Supabase Auth), then sign in.'
+        );
+        return;
+      }
       setSuccessMsg(
         USE_MOCK_API
           ? 'Demonstration account created! Redirecting to dashboard...'

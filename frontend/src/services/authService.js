@@ -185,9 +185,16 @@ export const authService = {
         const accessToken = data.access_token || data.session?.access_token || '';
         const supaUser = data.user || {};
         if (!accessToken) {
-          throw new Error(
-            'Account created! Please check your email inbox to confirm your Supabase account, then sign in.'
-          );
+          return {
+            requiresEmailConfirmation: true,
+            accessToken: null,
+            companyId: null,
+            user: {
+              id: supaUser.id,
+              name: fullName.trim(),
+              email: supaUser.email || email,
+            },
+          };
         }
         const profile = await resolveBackendProfile(accessToken, supaUser, companyName.trim());
         return {
@@ -226,6 +233,28 @@ export const authService = {
       companyId: '11111111-1111-1111-1111-111111111111',
       user: newUser,
     });
+  },
+
+  async resendConfirmation(email) {
+    if (USE_MOCK_API) {
+      return mockDelay({ message: 'Confirmation simulated in demo mode.' });
+    }
+    requireSupabaseConfig();
+    try {
+      await axios.post(
+        `${SUPABASE_URL}/auth/v1/resend`,
+        { type: 'signup', email: email.trim() },
+        {
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+      return { message: `Verification email re-sent to ${email.trim()}.` };
+    } catch (err) {
+      throw new Error(extractSupabaseError(err));
+    }
   },
 
   async requestPasswordReset(email) {

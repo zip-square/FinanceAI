@@ -4,6 +4,7 @@ import { Eye, EyeOff, LogIn, AlertCircle, CheckCircle2 } from 'lucide-react';
 import AuthLayout from '../../components/layout/AuthLayout';
 import { useAuth } from '../../context/AuthContext';
 import { USE_MOCK_API } from '../../services/apiClient';
+import { authService } from '../../services/authService';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@fintechpulse.io', pass: 'Admin@123' },
@@ -23,6 +24,22 @@ export default function Login() {
   const [formErrors, setFormErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  const [resending, setResending] = useState(false);
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setResending(true);
+    setServerError('');
+    try {
+      const res = await authService.resendConfirmation(email);
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setServerError(err.message || 'Could not resend verification email.');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const validate = () => {
     const errors = {};
@@ -80,9 +97,21 @@ export default function Login() {
       )}
 
       {serverError && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-3.5 py-2.5 text-sm text-[#DC4545]">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{serverError}</span>
+        <div className="mb-4 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-3.5 py-2.5 text-sm text-[#DC4545]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{serverError}</span>
+          </div>
+          {!USE_MOCK_API && serverError.toLowerCase().includes('confirm your email') && (
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="mt-2 text-xs font-semibold text-[#2563EB] hover:underline disabled:opacity-50"
+            >
+              {resending ? 'Sending verification email...' : 'Resend verification email'}
+            </button>
+          )}
         </div>
       )}
 

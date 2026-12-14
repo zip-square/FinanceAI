@@ -58,8 +58,11 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       const response = await authService.register({ fullName, email, password, companyName, role });
+      if (response.requiresEmailConfirmation || !response.accessToken) {
+        return { requiresEmailConfirmation: true, user: response.user };
+      }
       persistSession(response.user, response.accessToken, true, response.companyId || null);
-      return response.user;
+      return { requiresEmailConfirmation: false, user: response.user };
     } finally {
       setLoading(false);
     }
