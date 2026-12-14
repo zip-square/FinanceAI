@@ -1,5 +1,6 @@
 import { Activity, Moon, Sun, ShieldCheck } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { USE_MOCK_API } from '../../services/apiClient';
 
 export default function AuthLayout({ title, subtitle, children }) {
   const { isDark, toggleTheme } = useTheme();
@@ -22,7 +23,7 @@ export default function AuthLayout({ title, subtitle, children }) {
           <div className="mt-14 max-w-md">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB]/20 border border-[#2563EB]/40 px-3 py-1 text-xs font-medium text-blue-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Frontend Architecture Demo
+              {USE_MOCK_API ? 'Frontend Architecture Demo' : 'Live Gemini + Supabase Platform'}
             </span>
             <h2 className="mt-4 text-3xl font-bold leading-tight">
               Financial & Technology Intelligence in One Workspace
@@ -35,10 +36,13 @@ export default function AuthLayout({ title, subtitle, children }) {
         </div>
 
         <div className="rounded-xl bg-[#16243A] border border-slate-700/70 p-4 text-xs text-slate-300">
-          <p className="font-semibold text-white mb-1">Backend Integration Notice</p>
+          <p className="font-semibold text-white mb-1">
+            {USE_MOCK_API ? 'Backend Integration Notice' : 'Live Platform Security'}
+          </p>
           <p className="text-slate-400 leading-relaxed">
-            This screen uses mock frontend authentication only. Real JWT authentication, database
-            persistence, and Gemini AI endpoints will be connected by the backend team.
+            {USE_MOCK_API
+              ? 'This screen uses mock frontend authentication only. Set VITE_USE_MOCK_API=false for live Supabase Auth and Gemini AI.'
+              : 'Protected by Supabase JWT authentication, automatic token refresh, and Google Gemini intelligence.'}
           </p>
         </div>
       </div>
@@ -76,7 +80,9 @@ export default function AuthLayout({ title, subtitle, children }) {
         </div>
 
         <p className="text-center text-xs text-slate-500 dark:text-slate-500">
-          FinTechPulse Frontend v1.0 • Mock Demonstration Mode
+          {USE_MOCK_API
+            ? 'FinTechPulse Frontend v1.0 • Mock Demonstration Mode'
+            : 'Garment Connect • FinTechPulse Live Mode'}
         </p>
       </div>
     </div>
