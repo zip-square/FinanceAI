@@ -1,21 +1,21 @@
 # FinanceAI — Agent Workspace
 
-The `agents/` directory contains independent AI-agent services that support the FinanceAI project. Each agent has its own source code, dependencies, configuration, tests, and documentation.
+The `agents/` directory contains independent AI-agent services that support the wider FinanceAI application. Each agent owns its implementation, dependencies, configuration, tests, API and documentation.
 
-## Agent directory
+## Available agents
 
-- **`agents/news-ai/`** — NewsAI, the technology-news intelligence agent. This is the agent currently maintained in this workspace.
+- **[`agents/news-ai/`](agents/news-ai/README.md)** — Technology news collection, curation, Gemini enrichment, provenance and authenticated news API.
+- **[`agents/market-intelligence/`](agents/market-intelligence/README.md)** — Global multi-asset market data ingestion, normalisation, historical prices and deterministic market indicators.
 
-Other top-level project components (such as `backend/` and `frontend/`) are separate parts of the wider FinanceAI application. They are not part of the NewsAI agent implementation.
+The top-level `backend/` and `frontend/` directories are separate application components. Agents expose documented HTTP APIs; the main backend should integrate with those APIs. The frontend should communicate with the main backend rather than calling agent services directly.
 
-## For developers and AI coding assistants
+## Instructions for developers and AI coding assistants
 
-If your task involves the NewsAI agent, start with:
+- Read the README inside the specific agent before working on it.
+- Treat each agent directory as an independent service boundary.
+- Do not import one agent's internal modules into another agent.
+- Do not assume planned agents exist; inspect the repository first.
+- Keep credentials in local environment files and never commit secrets.
+- Preserve the existing backend/frontend architecture unless a task explicitly requires changes there.
 
-**[`agents/news-ai/README.md`](agents/news-ai/README.md)**
-
-That document is the source of truth for the agent's purpose, architecture, setup, environment variables, execution, API endpoints, authentication, response format, and integration contract.
-
-Before modifying code, inspect the NewsAI README and the relevant implementation. Keep agent-specific changes inside `agents/news-ai/` unless a task explicitly requires a change elsewhere.
-
-Do not assume that every planned agent exists. Check the actual contents of `agents/` before implementing or documenting another agent.
+Each agent README is the source of truth for that agent's purpose, architecture, setup, configuration, API contract, tests, integration instructions and limitations.
