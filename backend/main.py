@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import dashboard, decision_support, financial, grants, operations, research, stocks
 from app.config import Settings, get_settings
@@ -60,6 +61,32 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     if settings_override is not None:
         app.dependency_overrides[get_settings] = lambda: settings_override
 
+    rate_limiter = InMemoryRateLimiter(settings.RATE_LIMIT_REQUESTS_PER_MINUTE)
+
+    @app.middleware("http")
+    async def request_context_and_rate_limit(request: Request, call_next) -> Response:
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request.state.request_id = request_id
+        if request.method != "OPTIONS" and request.url.path != "/health" and settings.ENVIRONMENT != "test":
+            client_ip = request.client.host if request.client else "unknown"
+            try:
+                rate_limiter.check(client_ip)
+            except RateLimitError as exc:
+                return JSONResponse(
+                    status_code=429,
+                    content={
+                        "success": False,
+                        "detail": exc.message,
+                        "error_code": exc.error_code,
+                        "request_id": request_id,
+                    },
+                    headers={"X-Request-ID": request_id},
+                )
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    # Register CORSMiddleware LAST so it wraps all responses (including 4xx/5xx/429)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -67,19 +94,6 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Company-ID", "X-Request-ID"],
     )
-
-    rate_limiter = InMemoryRateLimiter(settings.RATE_LIMIT_REQUESTS_PER_MINUTE)
-
-    @app.middleware("http")
-    async def request_context_and_rate_limit(request: Request, call_next) -> Response:
-        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-        request.state.request_id = request_id
-        if request.url.path != "/health" and settings.ENVIRONMENT != "test":
-            client_ip = request.client.host if request.client else "unknown"
-            rate_limiter.check(client_ip)
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        return response
 
     register_exception_handlers(app)
 

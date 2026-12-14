@@ -150,9 +150,17 @@ apiClient.interceptors.response.use(
       try {
         const freshToken = await refreshSupabaseAccessToken();
         if (freshToken) {
-          originalRequest.headers = originalRequest.headers || {};
-          originalRequest.headers.Authorization = `Bearer ${freshToken}`;
-          return await apiClient.request(originalRequest);
+          const retryHeaders = {
+            ...(originalRequest.headers || {}),
+            Authorization: `Bearer ${freshToken}`,
+          };
+          return await apiClient.request({
+            method: originalRequest.method,
+            url: originalRequest.url,
+            data: originalRequest.data,
+            params: originalRequest.params,
+            headers: retryHeaders,
+          });
         }
       } catch {
         // refresh token invalid or expired
@@ -175,11 +183,17 @@ apiClient.interceptors.response.use(
         try {
           originalRequest._retriedOrgBootstrap = true;
           const newCompanyId = await refreshOrgBootstrap(token);
+          const retryHeaders = { ...(originalRequest.headers || {}) };
           if (newCompanyId) {
-            originalRequest.headers = originalRequest.headers || {};
-            originalRequest.headers['X-Company-ID'] = newCompanyId;
+            retryHeaders['X-Company-ID'] = newCompanyId;
           }
-          return await apiClient.request(originalRequest);
+          return await apiClient.request({
+            method: originalRequest.method,
+            url: originalRequest.url,
+            data: originalRequest.data,
+            params: originalRequest.params,
+            headers: retryHeaders,
+          });
         } catch {
           // fall through to normalized error
         }
@@ -189,7 +203,9 @@ apiClient.interceptors.response.use(
     const message =
       error?.response?.data?.detail ||
       error?.response?.data?.message ||
-      error?.message ||
+      (error?.code === 'ERR_NETWORK'
+        ? `Cannot reach backend API at ${API_BASE_URL}. Ensure the FastAPI server is running.`
+        : error?.message) ||
       'An unexpected network error occurred.';
     return Promise.reject(new Error(message));
   }

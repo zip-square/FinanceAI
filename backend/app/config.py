@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Security & upload limits
     FRONTEND_ORIGINS: str = Field(default="http://localhost:5173,http://localhost:3000")
     MAX_UPLOAD_SIZE_MB: int = Field(default=10, ge=1, le=50)
-    RATE_LIMIT_REQUESTS_PER_MINUTE: int = Field(default=120, ge=10, le=5000)
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = Field(default=300, ge=10, le=5000)
 
     @field_validator("ENVIRONMENT", mode="before")
     @classmethod
