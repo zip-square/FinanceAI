@@ -8,6 +8,7 @@ from app.dependencies import get_stock_and_voice_service, require_permission
 from app.schemas.common import APIResponse
 from app.schemas.stocks import (
     LiveNewsResponse,
+    LiveSingleQuoteResponse,
     NewsAnalyzeRequest,
     NewsAnalyzeResponse,
     StockAnalyzeRequest,
@@ -21,6 +22,16 @@ from app.security.permissions import Permission
 from app.services.stock_service import StockAndVoiceService, fetch_live_tech_stock_news
 
 router = APIRouter(tags=["Stocks, Live News & Voice AI"])
+
+
+@router.get("/stocks/quote", response_model=APIResponse[LiveSingleQuoteResponse])
+def get_live_stock_quote(
+    symbol: str = Query(..., min_length=1, max_length=40),
+    _auth_ctx: AuthorizedContext = Depends(require_permission(Permission.FINANCIAL_READ)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[LiveSingleQuoteResponse]:
+    """Resolve ticker or company name (e.g. TESLA -> TSLA) and return live market quote + 1M trend."""
+    return APIResponse(data=service.get_single_live_quote(symbol))
 
 
 @router.get("/stocks/portfolio", response_model=APIResponse[list[StockHoldingInput]])

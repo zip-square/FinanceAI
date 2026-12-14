@@ -65,11 +65,68 @@ export default function StockAnalytics() {
     'Analyze my invested stocks, live price movements, unrealized P&L, concentration risks, and actionable outlook.'
   );
   const [analyzing, setAnalyzing] = useState(false);
+  const [addingStock, setAddingStock] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const [liveResult, setLiveResult] = useState(null);
   const [selectedLiveQuoteTicker, setSelectedLiveQuoteTicker] = useState('');
 
   const autoAnalyzedRef = useState(() => ({ done: false }))[0];
+
+  const runPortfolioAnalysis = useCallback(
+    async (targetHoldings, preferredTicker = '') => {
+      if (USE_MOCK_API || !targetHoldings || targetHoldings.length === 0) return;
+      setAnalysisError('');
+      setAnalyzing(true);
+      try {
+        const res = await stockService.analyzeInvestedStocks({
+          holdings: targetHoldings,
+          question: analysisQuestion,
+          language,
+          fetchLiveQuotes: true,
+        });
+
+        // Sync canonical tickers returned by backend (e.g. TESLA -> TSLA) into holdings
+        const normalizedHoldings = targetHoldings.map((h) => {
+          const matchedQuote = (res.quotes || []).find(
+            (q) =>
+              q.ticker.toUpperCase() === h.ticker.toUpperCase() ||
+              (q.requested_ticker && q.requested_ticker.toUpperCase() === h.ticker.toUpperCase())
+          );
+          if (!matchedQuote) return h;
+          return {
+            ...h,
+            ticker: matchedQuote.ticker,
+            company_name: matchedQuote.company_name || h.company_name,
+            currency: matchedQuote.currency || h.currency || 'USD',
+          };
+        });
+        setHoldings(normalizedHoldings);
+        stockService.saveLocalHoldings(normalizedHoldings);
+        setLiveResult(res);
+
+        const preferredMatch = preferredTicker
+          ? (res.quotes || []).find(
+              (q) =>
+                q.ticker.toUpperCase() === preferredTicker.toUpperCase() ||
+                (q.requested_ticker &&
+                  q.requested_ticker.toUpperCase() === preferredTicker.toUpperCase())
+            )
+          : null;
+        const firstWithQuote = (res.quotes || []).find((q) => q.current_price != null);
+        setSelectedLiveQuoteTicker(
+          preferredMatch?.ticker || firstWithQuote?.ticker || res.quotes?.[0]?.ticker || ''
+        );
+      } catch (err) {
+        setAnalysisError(
+          err.message ||
+            'Live Gemini stock analysis failed. Ensure backend is running and GEMINI_API_KEY is set.'
+        );
+      } finally {
+        setAnalyzing(false);
+      }
+    },
+    [analysisQuestion, language]
+  );
 
   useEffect(() => {
     const paramTicker = searchParams.get('ticker');
@@ -87,79 +144,106 @@ export default function StockAnalytics() {
   useEffect(() => {
     if (!USE_MOCK_API && !autoAnalyzedRef.done && holdings.length > 0 && !liveResult && !analyzing) {
       autoAnalyzedRef.done = true;
-      setAnalyzing(true);
-      stockService
-        .analyzeInvestedStocks({
-          holdings,
-          question: analysisQuestion,
-          language,
-          fetchLiveQuotes: true,
-        })
-        .then((res) => {
-          setLiveResult(res);
-          const firstWithHistory = (res.quotes || []).find((q) => q.price_history?.length > 0);
-          setSelectedLiveQuoteTicker(
-            firstWithHistory?.ticker || res.quotes?.[0]?.ticker || ''
-          );
-        })
-        .catch((err) => {
-          setAnalysisError(err.message || 'Live stock analysis failed.');
-        })
-        .finally(() => setAnalyzing(false));
+      runPortfolioAnalysis(holdings);
     }
-  }, [analysisQuestion, analyzing, autoAnalyzedRef, holdings, liveResult]);
+  }, [analyzing, autoAnalyzedRef, holdings, liveResult, runPortfolioAnalysis]);
 
-  const handleAddHolding = (e) => {
+  const handleAddHolding = async (e) => {
     e.preventDefault();
-    const cleanTicker = newTicker.trim().toUpperCase();
+    const rawInput = newTicker.trim().toUpperCase();
     const sharesNum = Number(newShares);
     const priceNum = Number(newBuyPrice);
-    if (!cleanTicker || sharesNum <= 0 || priceNum <= 0) return;
+    if (!rawInput || sharesNum <= 0 || priceNum <= 0 || addingStock) return;
+
+    setAnalysisError('');
+    setAddingStock(true);
+    let canonicalTicker = rawInput;
+    let resolvedCompanyName = null;
+    let resolvedCurrency = newCurrency.trim().toUpperCase() || 'USD';
+    let instantQuote = null;
+
+    if (!USE_MOCK_API) {
+      try {
+        instantQuote = await stockService.getLiveSingleQuote(rawInput);
+        if (instantQuote?.ticker) {
+          canonicalTicker = instantQuote.ticker.toUpperCase();
+          resolvedCompanyName = instantQuote.company_name || null;
+          resolvedCurrency = instantQuote.currency || resolvedCurrency;
+        }
+      } catch {
+        // Fallback to rawInput; full analyze call will also resolve
+      }
+    }
 
     const updated = [
-      ...holdings.filter((h) => h.ticker.toUpperCase() !== cleanTicker),
+      ...holdings.filter(
+        (h) =>
+          h.ticker.toUpperCase() !== rawInput && h.ticker.toUpperCase() !== canonicalTicker
+      ),
       {
-        ticker: cleanTicker,
+        ticker: canonicalTicker,
+        company_name: resolvedCompanyName,
         shares: sharesNum,
         buy_price: priceNum,
-        currency: newCurrency.trim().toUpperCase() || 'USD',
+        currency: resolvedCurrency,
       },
     ];
     setHoldings(updated);
     stockService.saveLocalHoldings(updated);
     setNewTicker('');
+    setSelectedLiveQuoteTicker(canonicalTicker);
+
+    // Immediately show live quote row details even before full Gemini analysis completes
+    if (instantQuote && instantQuote.current_price != null) {
+      const investedVal = Number((sharesNum * priceNum).toFixed(2));
+      const curVal = Number((sharesNum * instantQuote.current_price).toFixed(2));
+      const pnl = Number((curVal - investedVal).toFixed(2));
+      const pnlPct = investedVal > 0 ? Number(((pnl / investedVal) * 100).toFixed(2)) : 0;
+      setLiveResult((prev) => {
+        const existingQuotes = (prev?.quotes || []).filter(
+          (q) => q.ticker.toUpperCase() !== rawInput && q.ticker.toUpperCase() !== canonicalTicker
+        );
+        return {
+          ...(prev || { portfolio_summary: {}, ai_analysis: null, model_used: 'pending', token_usage: {} }),
+          quotes: [
+            ...existingQuotes,
+            {
+              ...instantQuote,
+              ticker: canonicalTicker,
+              requested_ticker: rawInput,
+              invested_value: investedVal,
+              current_value: curVal,
+              unrealized_pnl: pnl,
+              unrealized_pnl_pct: pnlPct,
+              shares: sharesNum,
+              buy_price: priceNum,
+            },
+          ],
+        };
+      });
+    }
+
+    setAddingStock(false);
+    await runPortfolioAnalysis(updated, canonicalTicker);
   };
 
   const handleRemoveHolding = (tickerToRemove) => {
     const updated = holdings.filter((h) => h.ticker !== tickerToRemove);
     setHoldings(updated);
     stockService.saveLocalHoldings(updated);
+    if (selectedLiveQuoteTicker === tickerToRemove) {
+      setSelectedLiveQuoteTicker(updated[0]?.ticker || '');
+    }
+    if (updated.length > 0 && !USE_MOCK_API) {
+      runPortfolioAnalysis(updated, updated[0]?.ticker || '');
+    } else if (updated.length === 0) {
+      setLiveResult(null);
+    }
   };
 
   const handleAnalyzeWithGemini = async () => {
     if (holdings.length === 0 || analyzing) return;
-    setAnalysisError('');
-    setAnalyzing(true);
-    try {
-      const res = await stockService.analyzeInvestedStocks({
-        holdings,
-        question: analysisQuestion,
-        language,
-        fetchLiveQuotes: true,
-      });
-      setLiveResult(res);
-      const firstWithHistory = (res.quotes || []).find((q) => q.price_history?.length > 0);
-      setSelectedLiveQuoteTicker(
-        firstWithHistory?.ticker || res.quotes?.[0]?.ticker || ''
-      );
-    } catch (err) {
-      setAnalysisError(
-        err.message ||
-          'Live Gemini stock analysis failed. Ensure backend is running and GEMINI_API_KEY is set.'
-      );
-    } finally {
-      setAnalyzing(false);
-    }
+    await runPortfolioAnalysis(holdings, selectedLiveQuoteTicker);
   };
 
   if (loading) return <LoadingState message="Loading stock analytics..." />;
@@ -266,7 +350,7 @@ export default function StockAnalytics() {
             type="text"
             value={newTicker}
             onChange={(e) => setNewTicker(e.target.value)}
-            placeholder="Ticker (e.g. AAPL)"
+            placeholder="Ticker or Name (e.g. TSLA, TESLA, AAPL)"
             className="enterprise-input text-sm"
             required
           />
@@ -297,9 +381,13 @@ export default function StockAnalytics() {
             placeholder="Currency (USD/INR)"
             className="enterprise-input text-sm"
           />
-          <button type="submit" className="btn-primary justify-center text-sm">
+          <button
+            type="submit"
+            disabled={addingStock}
+            className="btn-primary justify-center text-sm disabled:opacity-60"
+          >
             <Plus className="h-4 w-4" />
-            Add Stock
+            {addingStock ? 'Fetching Quote...' : 'Add Stock'}
           </button>
         </form>
 
@@ -320,21 +408,36 @@ export default function StockAnalytics() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
               {holdings.map((h) => {
                 const quote = (liveResult?.quotes || []).find(
-                  (q) => q.ticker === h.ticker.toUpperCase()
+                  (q) =>
+                    q.ticker.toUpperCase() === h.ticker.toUpperCase() ||
+                    (q.requested_ticker && q.requested_ticker.toUpperCase() === h.ticker.toUpperCase())
                 );
                 const invested = h.shares * h.buy_price;
                 const pnl = quote?.unrealized_pnl;
                 const pnlPct = quote?.unrealized_pnl_pct;
+                const isSelectedRow =
+                  selectedLiveQuoteTicker &&
+                  (selectedLiveQuoteTicker.toUpperCase() === h.ticker.toUpperCase() ||
+                    (quote && selectedLiveQuoteTicker.toUpperCase() === quote.ticker.toUpperCase()));
                 return (
-                  <tr key={h.ticker} className="hover:bg-slate-50 dark:hover:bg-[#16243A]/60">
+                  <tr
+                    key={h.ticker}
+                    onClick={() => setSelectedLiveQuoteTicker(quote?.ticker || h.ticker.toUpperCase())}
+                    className={`cursor-pointer transition-colors ${
+                      isSelectedRow
+                        ? 'bg-[#2563EB]/8 dark:bg-[#2563EB]/15'
+                        : 'hover:bg-slate-50 dark:hover:bg-[#16243A]/60'
+                    }`}
+                  >
                     <td className="px-4 py-2.5 font-bold text-[#2563EB]">
-                      <button
-                        type="button"
-                        onClick={() => quote && setSelectedLiveQuoteTicker(quote.ticker)}
-                        className="hover:underline"
-                      >
-                        {h.ticker.toUpperCase()}
-                      </button>
+                      <div className="flex flex-col">
+                        <span className="hover:underline">{h.ticker.toUpperCase()}</span>
+                        {(quote?.company_name || h.company_name) && (
+                          <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                            {quote?.company_name || h.company_name}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{h.shares}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">
@@ -346,6 +449,8 @@ export default function StockAnalytics() {
                     <td className="px-4 py-2.5 text-right tabular-nums">
                       {quote?.current_price != null
                         ? `${quote.current_price} ${quote.currency}`
+                        : analyzing || addingStock
+                        ? 'Fetching...'
                         : liveResult
                         ? 'Unavailable'
                         : '—'}
@@ -366,7 +471,10 @@ export default function StockAnalytics() {
                     <td className="px-4 py-2.5 text-right">
                       <button
                         type="button"
-                        onClick={() => handleRemoveHolding(h.ticker)}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          handleRemoveHolding(h.ticker);
+                        }}
                         className="text-slate-400 hover:text-[#DC4545] p-1"
                         title="Remove holding"
                       >
@@ -418,18 +526,120 @@ export default function StockAnalytics() {
                 >
                   {liveResult.portfolio_summary?.total_unrealized_pnl != null
                     ? `${formatCurrency(liveResult.portfolio_summary.total_unrealized_pnl)} (${liveResult.portfolio_summary.total_unrealized_pnl_pct}%)`
-                    : 'Needs All Live Quotes'}
+                    : 'Needs Live Quotes'}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5">
                 <p className="text-xs text-slate-500">Gemini Model</p>
-                <p className="text-sm font-bold text-[#2563EB] mt-1">{liveResult.model_used}</p>
+                <p className="text-sm font-bold text-[#2563EB] mt-1">
+                  {liveResult.model_used === 'pending' ? 'Analyzing...' : liveResult.model_used}
+                </p>
                 <p className="text-[11px] text-slate-400">
-                  Confidence: {liveResult.ai_analysis?.confidence} • Tokens:{' '}
-                  {liveResult.token_usage?.total_tokens ?? 0}
+                  {liveResult.ai_analysis?.confidence
+                    ? `Confidence: ${liveResult.ai_analysis.confidence} • Tokens: ${liveResult.token_usage?.total_tokens ?? 0}`
+                    : 'Fetching Gemini insight...'}
                 </p>
               </div>
             </div>
+
+            {/* Selected Stock Live Detail Banner */}
+            {activeLiveQuote && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0F1B2E] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-bold text-slate-900 dark:text-white">
+                        {activeLiveQuote.company_name || activeLiveQuote.ticker}
+                      </span>
+                      <span className="rounded-full bg-[#2563EB]/15 px-2.5 py-0.5 text-xs font-bold text-[#2563EB]">
+                        {activeLiveQuote.ticker}
+                      </span>
+                      {activeLiveQuote.exchange && (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          {activeLiveQuote.exchange}
+                        </span>
+                      )}
+                      {activeLiveQuote.market_state && (
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          {activeLiveQuote.market_state}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Position: {activeLiveQuote.shares} shares @ {activeLiveQuote.buy_price}{' '}
+                      {activeLiveQuote.currency} • Weight {activeLiveQuote.allocation_pct ?? 0}%
+                    </p>
+                  </div>
+
+                  {activeLiveQuote.current_price != null ? (
+                    <div className="text-right">
+                      <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
+                        {activeLiveQuote.current_price} {activeLiveQuote.currency}
+                      </p>
+                      {activeLiveQuote.daily_change != null && (
+                        <p
+                          className={`text-xs font-semibold tabular-nums ${
+                            activeLiveQuote.daily_change >= 0 ? 'text-[#16A34A]' : 'text-[#DC4545]'
+                          }`}
+                        >
+                          {activeLiveQuote.daily_change >= 0 ? '+' : ''}
+                          {activeLiveQuote.daily_change} ({activeLiveQuote.daily_change_pct >= 0 ? '+' : ''}
+                          {activeLiveQuote.daily_change_pct}%) Today
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                      Live market price unavailable for "{activeLiveQuote.ticker}"
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                  <div className="rounded-lg bg-white dark:bg-[#111D32] border border-slate-200 dark:border-slate-700/60 p-2.5">
+                    <span className="text-slate-500">Current Value</span>
+                    <p className="font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {activeLiveQuote.current_value != null
+                        ? `${activeLiveQuote.current_value.toFixed(2)} ${activeLiveQuote.currency}`
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#111D32] border border-slate-200 dark:border-slate-700/60 p-2.5">
+                    <span className="text-slate-500">Day High / Low</span>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {activeLiveQuote.day_high != null && activeLiveQuote.day_low != null
+                        ? `${activeLiveQuote.day_high} / ${activeLiveQuote.day_low}`
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#111D32] border border-slate-200 dark:border-slate-700/60 p-2.5">
+                    <span className="text-slate-500">52W High / Low</span>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {activeLiveQuote.fifty_two_week_high != null &&
+                      activeLiveQuote.fifty_two_week_low != null
+                        ? `${activeLiveQuote.fifty_two_week_high} / ${activeLiveQuote.fifty_two_week_low}`
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#111D32] border border-slate-200 dark:border-slate-700/60 p-2.5">
+                    <span className="text-slate-500">Prev Close</span>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {activeLiveQuote.previous_close != null
+                        ? `${activeLiveQuote.previous_close} ${activeLiveQuote.currency}`
+                        : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-[#111D32] border border-slate-200 dark:border-slate-700/60 p-2.5">
+                    <span className="text-slate-500">Volume</span>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                      {activeLiveQuote.volume != null
+                        ? activeLiveQuote.volume.toLocaleString()
+                        : '—'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {activeLiveQuote?.price_history?.length > 0 && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
@@ -458,6 +668,7 @@ export default function StockAnalytics() {
               </div>
             )}
 
+            {liveResult.ai_analysis && (
             <div className="rounded-xl border border-[#2563EB]/30 bg-[#2563EB]/5 dark:bg-[#2563EB]/10 p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
                 Gemini Executive Summary
@@ -517,6 +728,7 @@ export default function StockAnalytics() {
 
               <p className="text-[11px] text-slate-400 pt-1">{liveResult.disclaimer}</p>
             </div>
+            )}
           </div>
         )}
       </div>

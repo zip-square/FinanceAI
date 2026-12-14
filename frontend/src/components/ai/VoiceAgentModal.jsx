@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   Volume2,
   VolumeX,
+  Mic,
+  MicOff,
   X,
   TrendingUp,
   Newspaper,
@@ -75,37 +77,103 @@ export default function VoiceAgentModal({ open, onClose }) {
 
   const autoLoadedRef = useRef(false);
   const recognitionRef = useRef(null);
+  const startingRecRef = useRef(false);
+  const micDeniedRef = useRef(false);
   const openRef = useRef(open);
   const phaseRef = useRef(phase);
+  const activeModeRef = useRef(activeMode);
+  const languageRef = useRef(language);
+  const speechLocaleRef = useRef(speechLocale);
+  const voiceEnabledRef = useRef(voiceEnabled);
   const pendingSpeechRef = useRef(null);
+  const restartTimerRef = useRef(null);
+  const speakDelayTimerRef = useRef(null);
+  const speakWatchdogRef = useRef(null);
+  const speakKeepAliveRef = useRef(null);
   const historyRef = useRef([]);
+
+  const setPhaseSync = useCallback((next) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
 
   useEffect(() => {
     openRef.current = open;
   }, [open]);
 
   useEffect(() => {
-    phaseRef.current = phase;
-  }, [phase]);
+    activeModeRef.current = activeMode;
+  }, [activeMode]);
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
+
+  useEffect(() => {
+    speechLocaleRef.current = speechLocale;
+  }, [speechLocale]);
+
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+  }, [voiceEnabled]);
 
   const speechSupported =
     typeof window !== 'undefined' &&
     ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
 
+  const clearVoiceTimers = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    if (speakDelayTimerRef.current) {
+      clearTimeout(speakDelayTimerRef.current);
+      speakDelayTimerRef.current = null;
+    }
+    if (speakWatchdogRef.current) {
+      clearTimeout(speakWatchdogRef.current);
+      speakWatchdogRef.current = null;
+    }
+    if (speakKeepAliveRef.current) {
+      clearInterval(speakKeepAliveRef.current);
+      speakKeepAliveRef.current = null;
+    }
+  }, []);
+
   const stopListening = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    startingRecRef.current = false;
     if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
       try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.abort();
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.abort();
       } catch {
         // ignore
       }
-      recognitionRef.current = null;
     }
   }, []);
 
   const stopSpeaking = useCallback(() => {
     pendingSpeechRef.current = null;
+    if (speakDelayTimerRef.current) {
+      clearTimeout(speakDelayTimerRef.current);
+      speakDelayTimerRef.current = null;
+    }
+    if (speakWatchdogRef.current) {
+      clearTimeout(speakWatchdogRef.current);
+      speakWatchdogRef.current = null;
+    }
+    if (speakKeepAliveRef.current) {
+      clearInterval(speakKeepAliveRef.current);
+      speakKeepAliveRef.current = null;
+    }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -127,62 +195,124 @@ export default function VoiceAgentModal({ open, onClose }) {
 
   const startAutoListeningRef = useRef(() => {});
 
+  const scheduleListeningRestart = useCallback((delayMs = 250) => {
+    if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+    restartTimerRef.current = setTimeout(() => {
+      restartTimerRef.current = null;
+      if (
+        openRef.current &&
+        !micDeniedRef.current &&
+        phaseRef.current !== 'thinking' &&
+        phaseRef.current !== 'speaking'
+      ) {
+        startAutoListeningRef.current();
+      }
+    }, delayMs);
+  }, []);
+
   const speakText = useCallback(
     (text) => {
-      if (!voiceEnabled || typeof window === 'undefined' || !window.speechSynthesis || !text) {
-        setPhase('idle');
-        if (openRef.current) startAutoListeningRef.current();
+      if (
+        !voiceEnabledRef.current ||
+        typeof window === 'undefined' ||
+        !window.speechSynthesis ||
+        !text
+      ) {
+        setPhaseSync('idle');
+        if (openRef.current && !micDeniedRef.current) scheduleListeningRestart(150);
         return;
       }
-      stopListening();
-      window.speechSynthesis.cancel();
 
+      stopListening();
+      stopSpeaking();
+      setPhaseSync('speaking');
+
+      const locale = speechLocaleRef.current;
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = speechLocale;
-      const chosenVoice = selectBestVoice(speechLocale);
+      utterance.lang = locale;
+      const chosenVoice = selectBestVoice(locale);
       if (chosenVoice) utterance.voice = chosenVoice;
-      utterance.rate = 1.02;
+      utterance.rate = 1.03;
       utterance.pitch = 0.96;
 
       let started = false;
+      let completed = false;
+
+      const finishSpeech = (queueForGesture = false) => {
+        if (completed) return;
+        completed = true;
+        if (speakWatchdogRef.current) {
+          clearTimeout(speakWatchdogRef.current);
+          speakWatchdogRef.current = null;
+        }
+        if (speakKeepAliveRef.current) {
+          clearInterval(speakKeepAliveRef.current);
+          speakKeepAliveRef.current = null;
+        }
+        pendingSpeechRef.current = queueForGesture ? text : null;
+        if (phaseRef.current === 'speaking') {
+          setPhaseSync('idle');
+        }
+        if (openRef.current && !micDeniedRef.current && phaseRef.current !== 'thinking') {
+          scheduleListeningRestart(220);
+        }
+      };
+
       utterance.onstart = () => {
         started = true;
         pendingSpeechRef.current = null;
-        setPhase('speaking');
+        setPhaseSync('speaking');
+        // Chromium pauses utterances >15s unless resume() is nudged periodically
+        speakKeepAliveRef.current = setInterval(() => {
+          try {
+            if (window.speechSynthesis?.speaking) {
+              window.speechSynthesis.resume();
+            }
+          } catch {
+            // ignore
+          }
+        }, 9000);
       };
-      utterance.onend = () => {
-        pendingSpeechRef.current = null;
-        setPhase('idle');
-        if (openRef.current) startAutoListeningRef.current();
-      };
-      utterance.onerror = () => {
-        // Queue for first user gesture if browser blocked autoplay before interaction
-        if (!started) {
-          pendingSpeechRef.current = text;
-        }
-        setPhase('idle');
-        if (openRef.current) startAutoListeningRef.current();
+      utterance.onend = () => finishSpeech(false);
+      utterance.onerror = (ev) => {
+        const shouldQueue = !started && ev?.error !== 'canceled' && ev?.error !== 'interrupted';
+        finishSpeech(shouldQueue);
       };
 
-      setPhase('speaking');
-      window.speechSynthesis.speak(utterance);
-
-      // Fallback unlock check if browser silently paused autoplay speech
-      setTimeout(() => {
-        if (!started && openRef.current && phaseRef.current === 'speaking') {
-          pendingSpeechRef.current = text;
-          setPhase('idle');
-          startAutoListeningRef.current();
+      // Small delay after cancel() prevents Chrome from dropping the new utterance
+      speakDelayTimerRef.current = setTimeout(() => {
+        speakDelayTimerRef.current = null;
+        if (!openRef.current || !voiceEnabledRef.current || phaseRef.current !== 'speaking') {
+          finishSpeech(false);
+          return;
         }
-      }, 900);
+        window.speechSynthesis.speak(utterance);
+
+        // Unlock if browser silently blocked autoplay speech before user interaction
+        setTimeout(() => {
+          if (!started && !completed && openRef.current && phaseRef.current === 'speaking') {
+            window.speechSynthesis.cancel();
+            finishSpeech(true);
+          }
+        }, 1200);
+
+        // Failsafe watchdog so speech phase never hangs forever in Chrome
+        const maxDurationMs = Math.max(9000, Math.min(28000, text.length * 105));
+        speakWatchdogRef.current = setTimeout(() => {
+          if (!completed && openRef.current && phaseRef.current === 'speaking') {
+            window.speechSynthesis.cancel();
+            finishSpeech(false);
+          }
+        }, maxDurationMs);
+      }, 65);
     },
-    [speechLocale, stopListening, voiceEnabled]
+    [scheduleListeningRestart, setPhaseSync, stopListening, stopSpeaking]
   );
 
-  // Unlock queued JARVIS speech on first pointer/key gesture if browser blocked autoplay
+  // Unlock queued JARVIS speech or speech engine on first pointer/key gesture
   useEffect(() => {
     const unlock = () => {
-      if (pendingSpeechRef.current && openRef.current && voiceEnabled) {
+      if (pendingSpeechRef.current && openRef.current && voiceEnabledRef.current) {
         const queued = pendingSpeechRef.current;
         pendingSpeechRef.current = null;
         speakText(queued);
@@ -194,20 +324,21 @@ export default function VoiceAgentModal({ open, onClose }) {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, [speakText, voiceEnabled]);
+  }, [speakText]);
 
   const askGemini = useCallback(
     async (queryText, modeOverride, langOverride) => {
       const trimmed = (queryText || '').trim();
       if (!trimmed) return;
-      const targetMode = modeOverride || activeMode;
-      const targetLang = langOverride || language;
+      const targetMode = modeOverride || activeModeRef.current;
+      const targetLang = langOverride || languageRef.current;
 
       // Immediate voice interrupt command
       if (/^(stop|silence|quiet|mute)$/i.test(trimmed)) {
         stopSpeaking();
-        setPhase('idle');
-        setSpokenCaption('Standing by, sir. Ask anytime.');
+        setPhaseSync('idle');
+        setSpokenCaption('Standing by. Ask anytime.');
+        if (openRef.current && !micDeniedRef.current) scheduleListeningRestart(250);
         return;
       }
 
@@ -216,7 +347,7 @@ export default function VoiceAgentModal({ open, onClose }) {
       setErrorMsg('');
       setLiveTranscript('');
       setLastHeard(trimmed);
-      setPhase('thinking');
+      setPhaseSync('thinking');
 
       try {
         const res = await garmentConnectService.voiceAgentChat({
@@ -244,32 +375,37 @@ export default function VoiceAgentModal({ open, onClose }) {
 
         speakText(res.spoken_summary || res.detailed_response);
       } catch (err) {
-        setPhase('idle');
+        setPhaseSync('idle');
         setEmotion('cautious');
         setErrorMsg(
           err.message ||
-            'Gemini request failed. Verify GEMINI_API_KEY in backend/.env.'
+            'Gemini request failed. Verify backend is running and GEMINI_API_KEY is set.'
         );
-        if (openRef.current) startAutoListeningRef.current();
+        if (openRef.current && !micDeniedRef.current) scheduleListeningRestart(400);
       }
     },
-    [activeMode, language, navigate, speakText, stopListening, stopSpeaking]
+    [navigate, scheduleListeningRestart, setPhaseSync, speakText, stopListening, stopSpeaking]
   );
 
   const startAutoListening = useCallback(() => {
-    if (!openRef.current || !speechSupported) return;
+    if (!openRef.current || !speechSupported || micDeniedRef.current) return;
     if (phaseRef.current === 'thinking' || phaseRef.current === 'speaking') return;
-    if (recognitionRef.current) return;
+    if (recognitionRef.current || startingRecRef.current) return;
 
+    startingRecRef.current = true;
     try {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       const rec = new SpeechRec();
-      rec.lang = speechLocale;
+      rec.lang = speechLocaleRef.current;
       rec.interimResults = true;
       rec.continuous = true;
+      rec.maxAlternatives = 1;
 
       rec.onstart = () => {
-        if (openRef.current) setPhase('listening');
+        startingRecRef.current = false;
+        if (openRef.current && phaseRef.current !== 'thinking' && phaseRef.current !== 'speaking') {
+          setPhaseSync('listening');
+        }
       };
 
       rec.onresult = (event) => {
@@ -286,40 +422,59 @@ export default function VoiceAgentModal({ open, onClose }) {
         if (interim) setLiveTranscript(interim);
         if (finalText.trim()) {
           stopListening();
-          askGemini(finalText.trim(), activeMode);
+          askGemini(finalText.trim(), activeModeRef.current, languageRef.current);
         }
       };
 
       rec.onerror = (event) => {
+        startingRecRef.current = false;
         recognitionRef.current = null;
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        const errCode = event?.error || '';
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          micDeniedRef.current = true;
           setErrorMsg(
-            'Microphone permission blocked by browser. Allow mic access in address bar or type below.'
+            'Microphone access blocked. Allow mic permission in browser site settings, or type your query below.'
           );
-          setPhase('idle');
+          setPhaseSync('idle');
           return;
         }
-        setPhase('idle');
+        if (errCode === 'audio-capture') {
+          setErrorMsg('No active microphone detected. Check audio device or type below.');
+          setPhaseSync('idle');
+          return;
+        }
+        // Recover seamlessly from Chrome transient no-speech / network / aborted events
+        if (phaseRef.current === 'listening') {
+          setPhaseSync('idle');
+        }
+        if (openRef.current && phaseRef.current !== 'thinking' && phaseRef.current !== 'speaking') {
+          scheduleListeningRestart(errCode === 'network' ? 900 : 250);
+        }
       };
 
       rec.onend = () => {
+        startingRecRef.current = false;
         recognitionRef.current = null;
-        if (openRef.current && phaseRef.current === 'listening') {
-          setPhase('idle');
-          setTimeout(() => {
-            if (openRef.current && phaseRef.current === 'idle') {
-              startAutoListeningRef.current();
-            }
-          }, 250);
+        if (phaseRef.current === 'listening') {
+          setPhaseSync('idle');
+        }
+        if (
+          openRef.current &&
+          !micDeniedRef.current &&
+          phaseRef.current !== 'thinking' &&
+          phaseRef.current !== 'speaking'
+        ) {
+          scheduleListeningRestart(220);
         }
       };
 
       recognitionRef.current = rec;
       rec.start();
     } catch {
+      startingRecRef.current = false;
       recognitionRef.current = null;
     }
-  }, [activeMode, askGemini, speechLocale, speechSupported, stopListening]);
+  }, [askGemini, scheduleListeningRestart, setPhaseSync, speechSupported, stopListening]);
 
   useEffect(() => {
     startAutoListeningRef.current = startAutoListening;
@@ -329,28 +484,30 @@ export default function VoiceAgentModal({ open, onClose }) {
     if (!open) {
       stopListening();
       stopSpeaking();
-      setPhase('idle');
+      setPhaseSync('idle');
       return;
     }
 
+    micDeniedRef.current = false;
     if (!autoLoadedRef.current) {
       autoLoadedRef.current = true;
       askGemini(
-        `Greetings JARVIS. I am ${user?.name || 'Admin'}. Deliver an instant Market Intelligence status briefing on my invested stocks and today's top technology stock news in ${language}.`,
+        `Greetings JARVIS. I am ${user?.name || 'Admin'}. Deliver an instant Market Intelligence status briefing on my invested stocks and today's top technology stock news in ${languageRef.current}.`,
         'market_intelligence',
-        language
+        languageRef.current
       );
     } else {
-      startAutoListening();
+      scheduleListeningRestart(150);
     }
-  }, [open, askGemini, language, startAutoListening, stopListening, stopSpeaking, user?.name]);
+  }, [open, askGemini, scheduleListeningRestart, setPhaseSync, stopListening, stopSpeaking, user?.name]);
 
   useEffect(() => {
     return () => {
+      clearVoiceTimers();
       stopListening();
       stopSpeaking();
     };
-  }, [stopListening, stopSpeaking]);
+  }, [clearVoiceTimers, stopListening, stopSpeaking]);
 
   const handleModeClick = (modeObj) => {
     setActiveMode(modeObj.id);
@@ -358,6 +515,11 @@ export default function VoiceAgentModal({ open, onClose }) {
   };
 
   const handleLanguageChange = (newLang) => {
+    const langMeta = languages.find((l) => l.code === newLang);
+    languageRef.current = newLang;
+    if (langMeta?.speechLocale) {
+      speechLocaleRef.current = langMeta.speechLocale;
+    }
     setLanguage(newLang);
     stopListening();
     askGemini(
@@ -388,6 +550,34 @@ export default function VoiceAgentModal({ open, onClose }) {
           </span>
 
           <div className="flex items-center gap-1.5">
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={() => {
+                  micDeniedRef.current = false;
+                  setErrorMsg('');
+                  stopSpeaking();
+                  setPhaseSync('idle');
+                  startAutoListening();
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  phase === 'listening'
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                    : errorMsg
+                    ? 'border-red-400/40 bg-red-500/10 text-red-300'
+                    : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-cyan-400/50'
+                }`}
+                title="Interrupt speech or re-sync live hands-free microphone"
+              >
+                {errorMsg ? (
+                  <MicOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Mic className={`h-3.5 w-3.5 ${phase === 'listening' ? 'animate-pulse text-emerald-400' : 'text-cyan-400'}`} />
+                )}
+                <span>{phase === 'listening' ? 'Live Mic' : phase === 'speaking' ? 'Interrupt' : 'Mic'}</span>
+              </button>
+            )}
+
             <div className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/90 px-2.5 py-1">
               <Languages className="h-3.5 w-3.5 text-cyan-400" />
               <select
@@ -407,11 +597,14 @@ export default function VoiceAgentModal({ open, onClose }) {
             <button
               type="button"
               onClick={() => {
-                if (voiceEnabled) {
+                const nextVoice = !voiceEnabled;
+                voiceEnabledRef.current = nextVoice;
+                if (!nextVoice) {
                   stopSpeaking();
-                  setPhase('idle');
+                  setPhaseSync('idle');
+                  scheduleListeningRestart(150);
                 }
-                setVoiceEnabled((v) => !v);
+                setVoiceEnabled(nextVoice);
               }}
               className="rounded-full p-2 text-slate-300 hover:bg-slate-800/80 transition-colors"
               title={voiceEnabled ? 'Mute voice' : 'Enable voice'}

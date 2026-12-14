@@ -57,6 +57,14 @@ export const stockService = {
     }
   },
 
+  async getLiveSingleQuote(symbol) {
+    if (USE_MOCK_API) return null;
+    const res = await apiClient.get('/stocks/quote', {
+      params: { symbol: symbol.trim() },
+    });
+    return res?.data || null;
+  },
+
   async analyzeInvestedStocks({ holdings, question, language = 'English', fetchLiveQuotes = true }) {
     this.saveLocalHoldings(holdings);
     const res = await apiClient.post('/stocks/analyze', {

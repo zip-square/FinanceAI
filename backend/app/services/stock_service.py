@@ -19,6 +19,7 @@ from app.database.repositories import DataRepository
 from app.schemas.stocks import (
     LiveNewsItem,
     LiveNewsResponse,
+    LiveSingleQuoteResponse,
     LiveStockQuote,
     NewsAnalyzeRequest,
     NewsAnalyzeResponse,
@@ -252,9 +253,82 @@ def fetch_live_tech_stock_news(
     )
 
 
-def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
-    """Fetch live public market quote & 1-month daily price series from Yahoo Finance chart API."""
-    clean_ticker = ticker.strip().upper()
+_COMPANY_SYMBOL_ALIASES: dict[str, str] = {
+    "TESLA": "TSLA",
+    "TESLA INC": "TSLA",
+    "APPLE": "AAPL",
+    "APPLE INC": "AAPL",
+    "MICROSOFT": "MSFT",
+    "NVIDIA": "NVDA",
+    "GOOGLE": "GOOGL",
+    "ALPHABET": "GOOGL",
+    "AMAZON": "AMZN",
+    "META": "META",
+    "FACEBOOK": "META",
+    "NETFLIX": "NFLX",
+    "INTEL": "INTC",
+    "AMD": "AMD",
+    "TSMC": "TSM",
+    "RELIANCE": "RELIANCE.NS",
+    "TCS": "TCS.NS",
+    "INFOSYS": "INFY.NS",
+    "WIPRO": "WIPRO.NS",
+    "HDFC": "HDFCBANK.NS",
+    "HDFCBANK": "HDFCBANK.NS",
+    "TATAMOTORS": "TATAMOTORS.NS",
+    "TATA MOTORS": "TATAMOTORS.NS",
+    "TRENT": "TRENT.NS",
+    "RAYMOND": "RAYMOND.NS",
+    "ARVIND": "ARVIND.NS",
+    "PAGEIND": "PAGEIND.NS",
+}
+
+
+def _search_yahoo_symbol(query: str) -> str | None:
+    """Resolve a company name or partial ticker to a canonical Yahoo Finance equity symbol."""
+    clean = query.strip().upper()
+    if not clean:
+        return None
+    if clean in _COMPANY_SYMBOL_ALIASES:
+        return _COMPANY_SYMBOL_ALIASES[clean]
+    try:
+        with httpx.Client(
+            timeout=4.0,
+            headers={"User-Agent": "Mozilla/5.0"},
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(
+                "https://query1.finance.yahoo.com/v1/finance/search",
+                params={"q": query.strip(), "quotesCount": 6, "newsCount": 0},
+            )
+            if resp.status_code != 200:
+                return None
+            quotes = (resp.json() or {}).get("quotes") or []
+            equities = [q for q in quotes if q.get("quoteType") in {"EQUITY", "ETF"} and q.get("symbol")]
+            chosen = equities[0] if equities else (quotes[0] if quotes else None)
+            if chosen and chosen.get("symbol"):
+                return str(chosen["symbol"]).strip().upper()
+    except Exception:
+        return None
+    return None
+
+
+def _extract_mentioned_symbols(text: str) -> list[str]:
+    """Find explicit ticker symbols or known company names inside a voice/chat message."""
+    if not text:
+        return []
+    found: list[str] = []
+    upper = text.upper()
+    for alias, sym in _COMPANY_SYMBOL_ALIASES.items():
+        if re.search(rf"\b{re.escape(alias)}\b", upper) and sym not in found:
+            found.append(sym)
+    for ticker in KNOWN_TICKERS:
+        if re.search(rf"\b{ticker}\b", upper) and ticker not in found:
+            found.append(ticker)
+    return found[:5]
+
+
+def _fetch_yahoo_chart_raw(clean_ticker: str) -> dict[str, Any] | None:
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{clean_ticker}"
     try:
         with httpx.Client(
@@ -271,7 +345,8 @@ def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
                 return None
             meta = result[0].get("meta") or {}
             timestamps = result[0].get("timestamp") or []
-            closes = (((result[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+            quote_block = ((result[0].get("indicators") or {}).get("quote") or [{}])[0]
+            closes = quote_block.get("close") or []
             valid_closes = [float(c) for c in closes if c is not None]
 
             price = meta.get("regularMarketPrice")
@@ -280,7 +355,6 @@ def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
             if price is None:
                 return None
 
-            # Use previous trading session close from series for accurate 1-day change
             prev_close = (
                 valid_closes[-2]
                 if len(valid_closes) >= 2
@@ -297,14 +371,21 @@ def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
             prev_f = float(prev_close) if prev_close else None
             change = round(price_f - prev_f, 2) if prev_f else None
             change_pct = round(((price_f - prev_f) / prev_f) * 100.0, 2) if (prev_f and prev_f > 0) else None
+            resolved_symbol = str(meta.get("symbol") or clean_ticker).upper()
 
             return {
-                "ticker": clean_ticker,
-                "company_name": meta.get("shortName") or meta.get("longName") or clean_ticker,
+                "ticker": resolved_symbol,
+                "company_name": meta.get("shortName") or meta.get("longName") or resolved_symbol,
+                "exchange": meta.get("fullExchangeName") or meta.get("exchangeName"),
                 "current_price": round(price_f, 2),
                 "previous_close": round(prev_f, 2) if prev_f else None,
                 "daily_change": change,
                 "daily_change_pct": change_pct,
+                "day_high": round(float(meta["regularMarketDayHigh"]), 2) if meta.get("regularMarketDayHigh") is not None else None,
+                "day_low": round(float(meta["regularMarketDayLow"]), 2) if meta.get("regularMarketDayLow") is not None else None,
+                "fifty_two_week_high": round(float(meta["fiftyTwoWeekHigh"]), 2) if meta.get("fiftyTwoWeekHigh") is not None else None,
+                "fifty_two_week_low": round(float(meta["fiftyTwoWeekLow"]), 2) if meta.get("fiftyTwoWeekLow") is not None else None,
+                "volume": int(meta["regularMarketVolume"]) if meta.get("regularMarketVolume") is not None else None,
                 "currency": str(meta.get("currency") or "USD").upper(),
                 "market_state": meta.get("marketState"),
                 "quote_source": "yahoo_finance_live",
@@ -313,6 +394,21 @@ def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
     except Exception as exc:
         logger.info("Live quote fetch unavailable for %s (%s)", clean_ticker, type(exc).__name__)
         return None
+
+
+def fetch_yahoo_quote(ticker: str) -> dict[str, Any] | None:
+    """Fetch live public market quote & 1-month series, resolving company names like TESLA -> TSLA."""
+    raw = ticker.strip().upper()
+    if not raw:
+        return None
+    canonical = _COMPANY_SYMBOL_ALIASES.get(raw, raw)
+    direct = _fetch_yahoo_chart_raw(canonical)
+    if direct is not None:
+        return direct
+    searched = _search_yahoo_symbol(raw)
+    if searched and searched != canonical:
+        return _fetch_yahoo_chart_raw(searched)
+    return None
 
 
 class StockAndVoiceService:
@@ -367,6 +463,36 @@ class StockAndVoiceService:
             results = list(pool.map(self._quote_fetcher, unique))
         return dict(zip(unique, results))
 
+    def get_single_live_quote(self, symbol: str) -> LiveSingleQuoteResponse:
+        requested = symbol.strip().upper()
+        live = self._quote_fetcher(requested)
+        if not live or live.get("current_price") is None:
+            return LiveSingleQuoteResponse(
+                ticker=_COMPANY_SYMBOL_ALIASES.get(requested, requested),
+                requested_symbol=requested,
+                quote_source="unavailable",
+            )
+        resolved = str(live.get("ticker") or _COMPANY_SYMBOL_ALIASES.get(requested, requested)).upper()
+        return LiveSingleQuoteResponse(
+            ticker=resolved,
+            requested_symbol=requested,
+            company_name=live.get("company_name") or resolved,
+            exchange=live.get("exchange"),
+            current_price=float(live["current_price"]),
+            previous_close=live.get("previous_close"),
+            daily_change=live.get("daily_change"),
+            daily_change_pct=live.get("daily_change_pct"),
+            day_high=live.get("day_high"),
+            day_low=live.get("day_low"),
+            fifty_two_week_high=live.get("fifty_two_week_high"),
+            fifty_two_week_low=live.get("fifty_two_week_low"),
+            volume=live.get("volume"),
+            currency=str(live.get("currency") or "USD").upper(),
+            market_state=live.get("market_state"),
+            quote_source=str(live.get("quote_source") or "live"),
+            price_history=live.get("price_history") or [],
+        )
+
     def analyze_portfolio(
         self,
         *,
@@ -374,8 +500,6 @@ class StockAndVoiceService:
         user_id: str,
         request: StockAnalyzeRequest,
     ) -> StockAnalyzeResponse:
-        self.save_portfolio(company_id, user_id, request.holdings)
-
         total_invested = sum(h.shares * h.buy_price for h in request.holdings)
         live_map = (
             self._fetch_quotes_parallel([h.ticker for h in request.holdings])
@@ -384,29 +508,55 @@ class StockAndVoiceService:
         )
 
         quotes: list[LiveStockQuote] = []
-        total_current_val = 0.0
+        canonical_holdings: list[StockHoldingInput] = []
+        quoted_current_val = 0.0
+        quoted_invested_val = 0.0
         any_live_missing = False
 
         for h in request.holdings:
-            ticker = h.ticker.strip().upper()
+            raw_ticker = h.ticker.strip().upper()
             invested_val = round(h.shares * h.buy_price, 2)
             alloc_pct = round((invested_val / total_invested) * 100.0, 2) if total_invested > 0 else 0.0
 
-            live = live_map.get(ticker) if request.fetch_live_quotes else None
+            live = live_map.get(raw_ticker) if request.fetch_live_quotes else None
+            canonical_ticker = str(
+                (live or {}).get("ticker") or _COMPANY_SYMBOL_ALIASES.get(raw_ticker, raw_ticker)
+            ).upper()
+            resolved_name = h.company_name or (live or {}).get("company_name") or canonical_ticker
+
+            canonical_holdings.append(
+                StockHoldingInput(
+                    ticker=canonical_ticker,
+                    company_name=resolved_name,
+                    shares=h.shares,
+                    buy_price=h.buy_price,
+                    currency=(live or {}).get("currency") or h.currency,
+                    notes=h.notes,
+                )
+            )
+
             if live and live.get("current_price") is not None:
                 cur_price = float(live["current_price"])
                 cur_val = round(h.shares * cur_price, 2)
                 pnl = round(cur_val - invested_val, 2)
                 pnl_pct = round((pnl / invested_val) * 100.0, 2) if invested_val > 0 else 0.0
-                total_current_val += cur_val
+                quoted_current_val += cur_val
+                quoted_invested_val += invested_val
                 quotes.append(
                     LiveStockQuote(
-                        ticker=ticker,
-                        company_name=h.company_name or live.get("company_name") or ticker,
+                        ticker=canonical_ticker,
+                        requested_ticker=raw_ticker,
+                        company_name=resolved_name,
+                        exchange=live.get("exchange"),
                         current_price=cur_price,
                         previous_close=live.get("previous_close"),
                         daily_change=live.get("daily_change"),
                         daily_change_pct=live.get("daily_change_pct"),
+                        day_high=live.get("day_high"),
+                        day_low=live.get("day_low"),
+                        fifty_two_week_high=live.get("fifty_two_week_high"),
+                        fifty_two_week_low=live.get("fifty_two_week_low"),
+                        volume=live.get("volume"),
                         currency=live.get("currency") or h.currency,
                         market_state=live.get("market_state"),
                         quote_source=str(live.get("quote_source") or "live"),
@@ -422,11 +572,11 @@ class StockAndVoiceService:
                 )
             else:
                 any_live_missing = True
-                total_current_val += invested_val
                 quotes.append(
                     LiveStockQuote(
-                        ticker=ticker,
-                        company_name=h.company_name or ticker,
+                        ticker=canonical_ticker,
+                        requested_ticker=raw_ticker,
+                        company_name=resolved_name,
                         current_price=None,
                         currency=h.currency,
                         quote_source="unavailable",
@@ -440,21 +590,37 @@ class StockAndVoiceService:
                     )
                 )
 
+        self.save_portfolio(company_id, user_id, canonical_holdings)
+
+        quoted_count = sum(1 for q in quotes if q.current_price is not None)
         has_all_live = not any_live_missing and request.fetch_live_quotes
-        total_pnl = round(total_current_val - total_invested, 2) if has_all_live else None
-        total_pnl_pct = (
-            round((total_pnl / total_invested) * 100.0, 2)
-            if (total_pnl is not None and total_invested > 0)
-            else None
-        )
+        if has_all_live:
+            total_current_val: float | None = round(quoted_current_val, 2)
+            total_pnl: float | None = round(quoted_current_val - total_invested, 2)
+            total_pnl_pct: float | None = (
+                round((total_pnl / total_invested) * 100.0, 2) if total_invested > 0 else None
+            )
+        elif quoted_count > 0:
+            total_current_val = round(quoted_current_val, 2)
+            total_pnl = round(quoted_current_val - quoted_invested_val, 2)
+            total_pnl_pct = (
+                round((total_pnl / quoted_invested_val) * 100.0, 2)
+                if quoted_invested_val > 0
+                else None
+            )
+        else:
+            total_current_val = None
+            total_pnl = None
+            total_pnl_pct = None
 
         portfolio_summary = {
             "holdings_count": len(quotes),
             "total_invested_value": round(total_invested, 2),
-            "total_current_value": round(total_current_val, 2) if has_all_live else None,
+            "total_current_value": total_current_val,
             "total_unrealized_pnl": total_pnl,
             "total_unrealized_pnl_pct": total_pnl_pct,
-            "live_quotes_available": sum(1 for q in quotes if q.current_price is not None),
+            "live_quotes_available": quoted_count,
+            "all_quotes_live": has_all_live,
         }
 
         prompt_payload = {
@@ -572,32 +738,76 @@ class StockAndVoiceService:
             for h in self.get_portfolio(company_id, user_id)
         ]
 
-        live_quotes_summary: list[dict[str, Any]] = []
-        if request.mode in {"stock_analysis", "market_intelligence"} and holdings:
-            q_map = self._fetch_quotes_parallel([h.ticker for h in holdings[:6]])
-            for h in holdings[:6]:
-                q = q_map.get(h.ticker.upper())
-                if q and q.get("current_price") is not None:
-                    inv = h.shares * h.buy_price
-                    cur = h.shares * float(q["current_price"])
-                    live_quotes_summary.append(
-                        {
-                            "ticker": h.ticker.upper(),
-                            "shares": h.shares,
-                            "buy_price": h.buy_price,
-                            "live_price": q["current_price"],
-                            "daily_change_pct": q.get("daily_change_pct"),
-                            "unrealized_pnl": round(cur - inv, 2),
-                        }
-                    )
+        mentioned_tickers = _extract_mentioned_symbols(request.message)
+        all_query_tickers = list(
+            dict.fromkeys([h.ticker.strip().upper() for h in holdings[:6]] + mentioned_tickers)
+        )
+        need_quotes = bool(all_query_tickers) and (
+            request.mode in {"stock_analysis", "market_intelligence"} or bool(mentioned_tickers)
+        )
+        need_news = request.mode in {"news_intelligence", "market_intelligence"}
 
+        q_map: dict[str, dict[str, Any] | None] = {}
         live_news_headlines: list[dict[str, Any]] = []
-        if request.mode in {"news_intelligence", "market_intelligence"}:
+        if need_quotes and need_news:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_quotes = pool.submit(self._fetch_quotes_parallel, all_query_tickers)
+                fut_news = pool.submit(fetch_live_tech_stock_news, limit=8)
+                q_map = fut_quotes.result()
+                news_resp = fut_news.result()
+                live_news_headlines = [
+                    {"title": it.title, "source": it.source, "category": it.category, "tickers": it.tickers}
+                    for it in news_resp.items[:8]
+                ]
+        elif need_quotes:
+            q_map = self._fetch_quotes_parallel(all_query_tickers)
+        elif need_news:
             news_resp = fetch_live_tech_stock_news(limit=8)
             live_news_headlines = [
                 {"title": it.title, "source": it.source, "category": it.category, "tickers": it.tickers}
                 for it in news_resp.items[:8]
             ]
+
+        live_quotes_summary: list[dict[str, Any]] = []
+        holding_tickers_seen: set[str] = set()
+        for h in holdings[:6]:
+            raw_t = h.ticker.strip().upper()
+            q = q_map.get(raw_t)
+            resolved_t = str((q or {}).get("ticker") or raw_t).upper()
+            holding_tickers_seen.add(resolved_t)
+            if q and q.get("current_price") is not None:
+                inv = h.shares * h.buy_price
+                cur = h.shares * float(q["current_price"])
+                live_quotes_summary.append(
+                    {
+                        "ticker": resolved_t,
+                        "company_name": q.get("company_name"),
+                        "shares": h.shares,
+                        "buy_price": h.buy_price,
+                        "live_price": q["current_price"],
+                        "daily_change_pct": q.get("daily_change_pct"),
+                        "unrealized_pnl": round(cur - inv, 2),
+                        "held_in_portfolio": True,
+                    }
+                )
+
+        for mt in mentioned_tickers:
+            q = q_map.get(mt)
+            resolved_mt = str((q or {}).get("ticker") or mt).upper()
+            if resolved_mt in holding_tickers_seen:
+                continue
+            if q and q.get("current_price") is not None:
+                live_quotes_summary.append(
+                    {
+                        "ticker": resolved_mt,
+                        "company_name": q.get("company_name"),
+                        "live_price": q["current_price"],
+                        "daily_change_pct": q.get("daily_change_pct"),
+                        "day_high": q.get("day_high"),
+                        "day_low": q.get("day_low"),
+                        "held_in_portfolio": False,
+                    }
+                )
 
         payload = {
             "mode": request.mode,

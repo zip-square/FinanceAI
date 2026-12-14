@@ -205,3 +205,109 @@ def test_live_tech_stock_news_and_gemini_news_analyze(
     assert data["articles_analyzed"] == 1
     assert "NVDA" in data["tickers_to_watch"]
     assert data["model_used"] == "gemini-3.1-flash-lite"
+
+
+def test_single_stock_quote_and_company_name_resolution(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    app = client.app
+    from app.config import get_settings
+    from app.dependencies import get_repository
+    from app.services.context_service import ContextService
+
+    captured_prompts: list[str] = []
+
+    def _fake_quote(symbol: str) -> dict[str, Any] | None:
+        if symbol.upper() in {"TESLA", "TSLA"}:
+            return {
+                "ticker": "TSLA",
+                "company_name": "Tesla, Inc.",
+                "exchange": "NasdaqGS",
+                "current_price": 349.17,
+                "previous_close": 347.87,
+                "daily_change": 1.3,
+                "daily_change_pct": 0.37,
+                "day_high": 352.0,
+                "day_low": 345.0,
+                "fifty_two_week_high": 420.0,
+                "fifty_two_week_low": 140.0,
+                "volume": 58120000,
+                "currency": "USD",
+                "market_state": "REGULAR",
+                "quote_source": "yahoo_finance_live",
+                "price_history": [{"label": "Dec 12", "price": 347.87}, {"label": "Dec 14", "price": 349.17}],
+            }
+        return None
+
+    class _FakeVoiceGemini:
+        def generate_structured(self, *, system_prompt, user_prompt, response_schema, **kwargs):
+            captured_prompts.append(user_prompt)
+            if response_schema.__name__ == "StockGeminiAnalysis":
+                return (
+                    response_schema(
+                        executive_summary="TSLA is up strongly at 349.17 USD.",
+                        detailed_analysis="Canonical ticker TSLA resolved from TESLA.",
+                        confidence="high",
+                    ),
+                    {"prompt_tokens": 55, "completion_tokens": 45, "total_tokens": 100},
+                    "gemini-3.1-flash-lite",
+                )
+            return (
+                response_schema(
+                    spoken_summary="Tesla is trading at 349.17 USD today.",
+                    detailed_response="TSLA live market quote: 349.17 USD (+0.37%).",
+                    key_points=["TSLA at 349.17 USD"],
+                    recommended_actions=["Monitor EV margins"],
+                    suggested_follow_ups=["Compare TSLA with NVDA"],
+                    emotion_state="informative",
+                    confidence="high",
+                ),
+                {"prompt_tokens": 60, "completion_tokens": 50, "total_tokens": 110},
+                "gemini-3.1-flash-lite",
+            )
+
+    repo = app.dependency_overrides[get_repository]()
+    app.dependency_overrides[get_stock_and_voice_service] = lambda: StockAndVoiceService(
+        repository=repo,
+        context_service=ContextService(repository=repo, settings=get_settings()),
+        gemini_service=_FakeVoiceGemini(),
+        quote_fetcher=_fake_quote,
+        portfolio_store={},
+    )
+
+    q_resp = client.get("/api/v1/stocks/quote?symbol=TESLA", headers=admin_headers)
+    assert q_resp.status_code == 200
+    q = q_resp.json()["data"]
+    assert q["ticker"] == "TSLA"
+    assert q["requested_symbol"] == "TESLA"
+    assert q["company_name"] == "Tesla, Inc."
+    assert q["current_price"] == 349.17
+    assert q["day_high"] == 352.0
+    assert q["volume"] == 58120000
+
+    # Analyzing with "TESLA" canonicalizes ticker to "TSLA" and returns live details
+    ana_resp = client.post(
+        "/api/v1/stocks/analyze",
+        headers=admin_headers,
+        json={
+            "holdings": [{"ticker": "TESLA", "shares": 10, "buy_price": 100.0}],
+            "question": "Check Tesla position",
+            "fetch_live_quotes": True,
+        },
+    )
+    assert ana_resp.status_code == 200
+    ana = ana_resp.json()["data"]
+    assert ana["quotes"][0]["ticker"] == "TSLA"
+    assert ana["quotes"][0]["requested_ticker"] == "TESLA"
+    assert ana["quotes"][0]["current_price"] == 349.17
+    assert ana["quotes"][0]["unrealized_pnl"] == 2491.7
+
+    # Voice agent extracts "Tesla" from speech prompt and includes TSLA live quote in context
+    v_resp = client.post(
+        "/api/v1/voice-agent/chat",
+        headers=admin_headers,
+        json={"message": "What is Tesla stock price right now?", "mode": "general"},
+    )
+    assert v_resp.status_code == 200
+    assert "349.17" in v_resp.json()["data"]["spoken_summary"]
+    assert '"ticker": "TSLA"' in captured_prompts[-1]

@@ -21,11 +21,18 @@ class StockHoldingInput(BaseModel):
 
 class LiveStockQuote(BaseModel):
     ticker: str
+    requested_ticker: str | None = None
     company_name: str | None = None
+    exchange: str | None = None
     current_price: float | None = None
     previous_close: float | None = None
     daily_change: float | None = None
     daily_change_pct: float | None = None
+    day_high: float | None = None
+    day_low: float | None = None
+    fifty_two_week_high: float | None = None
+    fifty_two_week_low: float | None = None
+    volume: int | None = None
     currency: str = "USD"
     market_state: str | None = None
     quote_source: str = "unavailable"
@@ -37,6 +44,26 @@ class LiveStockQuote(BaseModel):
     allocation_pct: float = 0.0
     shares: float
     buy_price: float
+
+
+class LiveSingleQuoteResponse(BaseModel):
+    ticker: str
+    requested_symbol: str
+    company_name: str | None = None
+    exchange: str | None = None
+    current_price: float | None = None
+    previous_close: float | None = None
+    daily_change: float | None = None
+    daily_change_pct: float | None = None
+    day_high: float | None = None
+    day_low: float | None = None
+    fifty_two_week_high: float | None = None
+    fifty_two_week_low: float | None = None
+    volume: int | None = None
+    currency: str = "USD"
+    market_state: str | None = None
+    quote_source: str = "unavailable"
+    price_history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class StockAnalyzeRequest(BaseModel):
