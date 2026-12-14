@@ -112,11 +112,13 @@ export const authService = {
           }
         );
         const accessToken = data.access_token;
+        const refreshToken = data.refresh_token || '';
         const supaUser = data.user || {};
         const profile = await resolveBackendProfile(accessToken, supaUser);
 
         return {
           accessToken,
+          refreshToken,
           companyId: profile.companyId,
           memberships: profile.memberships,
           user: {
@@ -183,11 +185,13 @@ export const authService = {
           }
         );
         const accessToken = data.access_token || data.session?.access_token || '';
+        const refreshToken = data.refresh_token || data.session?.refresh_token || '';
         const supaUser = data.user || {};
         if (!accessToken) {
           return {
             requiresEmailConfirmation: true,
             accessToken: null,
+            refreshToken: null,
             companyId: null,
             user: {
               id: supaUser.id,
@@ -199,6 +203,7 @@ export const authService = {
         const profile = await resolveBackendProfile(accessToken, supaUser, companyName.trim());
         return {
           accessToken,
+          refreshToken,
           companyId: profile.companyId,
           user: {
             id: supaUser.id,

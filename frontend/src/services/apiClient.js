@@ -10,7 +10,11 @@ export const USE_MOCK_API =
   import.meta.env.VITE_USE_MOCK_API === 'true';
 
 export const TOKEN_STORAGE_KEY = 'fintechpulse_token';
+export const REFRESH_TOKEN_STORAGE_KEY = 'fintechpulse_refresh_token';
 export const COMPANY_STORAGE_KEY = 'garment_connect_company_id';
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -21,6 +25,64 @@ const apiClient = axios.create({
 });
 
 let bootstrapPromise = null;
+let tokenRefreshPromise = null;
+
+function clearSessionAndRedirect() {
+  for (const key of [
+    'fintechpulse_user',
+    TOKEN_STORAGE_KEY,
+    REFRESH_TOKEN_STORAGE_KEY,
+    COMPANY_STORAGE_KEY,
+  ]) {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+  }
+  if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+    window.location.assign('/login');
+  }
+}
+
+async function refreshSupabaseAccessToken() {
+  if (!tokenRefreshPromise) {
+    tokenRefreshPromise = (async () => {
+      const refreshToken =
+        localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY) ||
+        sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      if (!refreshToken || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
+        return null;
+      }
+      const res = await axios.post(
+        `${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,
+        { refresh_token: refreshToken },
+        {
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json',
+          },
+          timeout: 10000,
+        }
+      );
+      const newAccess = res?.data?.access_token;
+      const newRefresh = res?.data?.refresh_token;
+      if (newAccess) {
+        localStorage.setItem(TOKEN_STORAGE_KEY, newAccess);
+        if (sessionStorage.getItem(TOKEN_STORAGE_KEY)) {
+          sessionStorage.setItem(TOKEN_STORAGE_KEY, newAccess);
+        }
+      }
+      if (newRefresh) {
+        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, newRefresh);
+        if (sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY)) {
+          sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, newRefresh);
+        }
+      }
+      return newAccess || null;
+    })().finally(() => {
+      tokenRefreshPromise = null;
+    });
+  }
+  return tokenRefreshPromise;
+}
 
 async function refreshOrgBootstrap(token) {
   if (!bootstrapPromise) {
@@ -74,13 +136,30 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: auto-recovers stale/missing X-Company-ID once & normalizes errors
+// Response interceptor: auto-refreshes expired JWT via Supabase refresh_token,
+// auto-recovers stale/missing X-Company-ID, and normalizes errors
 apiClient.interceptors.response.use(
   (response) => response.data,
   async (error) => {
     const originalRequest = error?.config;
     const status = error?.response?.status;
     const detail = String(error?.response?.data?.detail || '').toLowerCase();
+
+    if (status === 401 && originalRequest && !originalRequest._retriedTokenRefresh && !USE_MOCK_API) {
+      originalRequest._retriedTokenRefresh = true;
+      try {
+        const freshToken = await refreshSupabaseAccessToken();
+        if (freshToken) {
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers.Authorization = `Bearer ${freshToken}`;
+          return await apiClient.request(originalRequest);
+        }
+      } catch {
+        // refresh token invalid or expired
+      }
+      clearSessionAndRedirect();
+      return Promise.reject(new Error('Your session expired. Please sign in again.'));
+    }
 
     if (
       status === 403 &&

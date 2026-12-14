@@ -1,6 +1,10 @@
 import { createContext, useContext, useState } from 'react';
 import { authService } from '../services/authService';
-import { COMPANY_STORAGE_KEY, TOKEN_STORAGE_KEY } from '../services/apiClient';
+import {
+  COMPANY_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+  TOKEN_STORAGE_KEY,
+} from '../services/apiClient';
 import { ROLE_PERMISSIONS } from '../data/mockUsers';
 
 const AuthContext = createContext(null);
@@ -22,15 +26,26 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => getStoredUser());
   const [loading, setLoading] = useState(false);
 
-  const persistSession = (userData, token, rememberMe = true, companyId = null) => {
+  const persistSession = (
+    userData,
+    token,
+    rememberMe = true,
+    companyId = null,
+    refreshToken = null
+  ) => {
     const targetStorage = rememberMe ? localStorage : sessionStorage;
     const otherStorage = rememberMe ? sessionStorage : localStorage;
     otherStorage.removeItem(USER_STORAGE_KEY);
     otherStorage.removeItem(TOKEN_STORAGE_KEY);
+    otherStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     otherStorage.removeItem(COMPANY_STORAGE_KEY);
     targetStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userData));
     targetStorage.setItem(TOKEN_STORAGE_KEY, token);
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    if (refreshToken) {
+      targetStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+    }
     if (companyId) {
       targetStorage.setItem(COMPANY_STORAGE_KEY, companyId);
       localStorage.setItem(COMPANY_STORAGE_KEY, companyId);
@@ -46,7 +61,8 @@ export function AuthProvider({ children }) {
         response.user,
         response.accessToken,
         rememberMe,
-        response.companyId || response.user?.companyId || null
+        response.companyId || response.user?.companyId || null,
+        response.refreshToken || null
       );
       sessionStorage.setItem('garment_connect_voice_popup', '1');
       return response.user;
@@ -62,7 +78,13 @@ export function AuthProvider({ children }) {
       if (response.requiresEmailConfirmation || !response.accessToken) {
         return { requiresEmailConfirmation: true, user: response.user };
       }
-      persistSession(response.user, response.accessToken, true, response.companyId || null);
+      persistSession(
+        response.user,
+        response.accessToken,
+        true,
+        response.companyId || null,
+        response.refreshToken || null
+      );
       return { requiresEmailConfirmation: false, user: response.user };
     } finally {
       setLoading(false);
@@ -72,9 +94,11 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem(USER_STORAGE_KEY);
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     localStorage.removeItem(COMPANY_STORAGE_KEY);
     sessionStorage.removeItem(USER_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(COMPANY_STORAGE_KEY);
     setUser(null);
   };
