@@ -15,11 +15,8 @@ export default function Unauthorized() {
           Authentication Required
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Your session is not active. Please sign in with a demonstration account to access the
-          FinTechPulse Intelligence Platform.
-        </p>
-        <p className="mt-3 text-xs text-slate-500 dark:text-slate-500 bg-slate-100 dark:bg-[#111D32] rounded-lg p-2.5">
-          Frontend Demo Gate: Real JWT verification will be connected by the backend team.
+          Your session is not active. Please sign in to access the FinTechPulse Intelligence
+          Platform.
         </p>
         <div className="mt-6 flex justify-center">
           <Link to="/login" className="btn-primary">

@@ -125,16 +125,16 @@ export default function GarmentConnectWorkspace() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {health && (
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold ${
                 health.status === 'healthy'
                   ? 'bg-[#16A34A]/15 text-[#16A34A]'
-                  : 'bg-amber-500/15 text-amber-500'
+                  : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              Backend: {health.status} ({health.database?.status})
+              {health.status === 'healthy' ? 'Workspace Online' : 'Workspace Connected'}
             </span>
           )}
           <button onClick={loadAll} disabled={loading} className="btn-primary">
@@ -146,8 +146,7 @@ export default function GarmentConnectWorkspace() {
 
       {USE_MOCK_API && (
         <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-xs text-blue-700 dark:text-blue-300">
-          Mock mode is currently enabled (<code>VITE_USE_MOCK_API=true</code>). Set{' '}
-          <code>VITE_USE_MOCK_API=false</code> and configure Supabase Auth in <code>frontend/.env</code> to interact with live backend endpoints.
+          Offline preview active. Connect live workspace credentials to enable persistent sync.
         </div>
       )}
 

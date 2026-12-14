@@ -19,7 +19,7 @@ const PHASE_STYLES = {
     accent: '#FBBF24',
     antenna: '#F59E0B',
     glow: 'rgba(251, 191, 36, 0.5)',
-    label: 'Gemini Thinking...',
+    label: 'AI Thinking...',
     dot: 'bg-amber-400 animate-pulse',
   },
   speaking: {

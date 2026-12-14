@@ -51,15 +51,11 @@ export default function Register() {
       const result = await register({ fullName, email, password, companyName });
       if (result?.requiresEmailConfirmation) {
         setSuccessMsg(
-          'Account created! Check your email inbox to confirm your address (or confirm the user in Supabase Auth), then sign in.'
+          'Account created! Check your email inbox to confirm your address, then sign in.'
         );
         return;
       }
-      setSuccessMsg(
-        USE_MOCK_API
-          ? 'Demonstration account created! Redirecting to dashboard...'
-          : 'Account created! Redirecting to dashboard...'
-      );
+      setSuccessMsg('Account created! Redirecting to dashboard...');
       setTimeout(() => navigate('/dashboard', { replace: true }), 500);
     } catch (err) {
       setServerError(err.message || 'Registration failed.');
@@ -69,11 +65,7 @@ export default function Register() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle={
-        USE_MOCK_API
-          ? 'Register for frontend demonstration access to FinTechPulse.'
-          : 'Create a Garment Connect account backed by Supabase Auth.'
-      }
+      subtitle="Create a Garment Connect & FinTechPulse account to get started."
     >
       {serverError && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-3.5 py-2.5 text-sm text-[#DC4545]">
@@ -192,7 +184,8 @@ export default function Register() {
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
             />
             <span>
-              I agree to the <span className="text-[#2563EB] font-medium">Enterprise Terms of Service</span> and acknowledge this is a frontend demo.
+              I agree to the{' '}
+              <span className="text-[#2563EB] font-medium">Enterprise Terms of Service</span>.
             </span>
           </label>
           {errors.acceptTerms && <p className="mt-1 text-xs text-[#DC4545]">{errors.acceptTerms}</p>}

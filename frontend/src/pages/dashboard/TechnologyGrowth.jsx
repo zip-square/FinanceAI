@@ -40,7 +40,7 @@ export default function TechnologyGrowth() {
       });
       setAiBrief(res);
     } catch (err) {
-      setAiError(err.message || 'Gemini technology growth analysis failed.');
+      setAiError(err.message || 'AI technology growth analysis is unavailable right now.');
     } finally {
       setAiLoading(false);
     }
@@ -55,7 +55,7 @@ export default function TechnologyGrowth() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
             Technology Growth &amp; Adoption
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -68,10 +68,10 @@ export default function TechnologyGrowth() {
             type="button"
             onClick={handleGeminiGrowth}
             disabled={aiLoading}
-            className="btn-primary text-xs py-2.5"
+            className="btn-primary w-full sm:w-auto justify-center text-xs py-2.5"
           >
             <Sparkles className={`h-4 w-4 ${aiLoading ? 'animate-spin' : ''}`} />
-            {aiLoading ? 'Analyzing Growth...' : 'Gemini Growth Brief'}
+            {aiLoading ? 'Analyzing Growth...' : 'AI Growth Brief'}
           </button>
         )}
       </div>
@@ -85,13 +85,13 @@ export default function TechnologyGrowth() {
 
       {aiBrief && (
         <div className="enterprise-card p-5 border-[#2563EB]/40 bg-[#2563EB]/5 dark:bg-[#2563EB]/10 space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#2563EB] flex items-center gap-2">
               <Sparkles className="h-4 w-4" />
-              Gemini Technology Growth Intelligence
+              AI Technology Growth Intelligence
             </h2>
-            <span className="text-[11px] text-slate-400">
-              {aiBrief.model_used} • {aiBrief.token_usage?.total_tokens ?? 0} tokens
+            <span className="text-[11px] text-slate-400 capitalize">
+              Confidence: {aiBrief.confidence}
             </span>
           </div>
           <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">

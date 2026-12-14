@@ -118,8 +118,7 @@ export default function StockAnalytics() {
         );
       } catch (err) {
         setAnalysisError(
-          err.message ||
-            'Live Gemini stock analysis failed. Ensure backend is running and GEMINI_API_KEY is set.'
+          err.message || 'Live portfolio analysis is temporarily unavailable. Please retry shortly.'
         );
       } finally {
         setAnalyzing(false);
@@ -276,11 +275,11 @@ export default function StockAnalytics() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Live Stock Analytics & Gemini Portfolio Advisor
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+            Live Stock Analytics &amp; AI Portfolio Advisor
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Add your invested stocks below and run live market quote + Google Gemini AI analysis.
+            Add your invested stocks below and run real-time market quotes + AI portfolio intelligence.
           </p>
         </div>
 
@@ -296,8 +295,8 @@ export default function StockAnalytics() {
         </div>
       </div>
 
-      {/* Invested Stocks Portfolio & Live Gemini Analyzer */}
-      <div className="enterprise-card p-5 space-y-5 border-[#2563EB]/40">
+      {/* Invested Stocks Portfolio & Live AI Analyzer */}
+      <div className="enterprise-card p-4 sm:p-5 space-y-5 border-[#2563EB]/40">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-center gap-3">
             <AIFaceAvatar
@@ -312,7 +311,7 @@ export default function StockAnalytics() {
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[#2563EB]" />
-                My Invested Stocks (Live Gemini Analysis)
+                My Invested Stocks (Live AI Analysis)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Enter US or global tickers (e.g. NVDA, AAPL, MSFT, RELIANCE.NS, TCS.NS), shares, and buy price.
@@ -324,16 +323,16 @@ export default function StockAnalytics() {
             type="button"
             onClick={handleAnalyzeWithGemini}
             disabled={analyzing || holdings.length === 0 || USE_MOCK_API}
-            className="btn-primary"
+            className="btn-primary w-full sm:w-auto justify-center"
           >
             <RefreshCw className={`h-4 w-4 ${analyzing ? 'animate-spin' : ''}`} />
-            {analyzing ? 'Analyzing with Gemini...' : 'Analyze Live with Gemini'}
+            {analyzing ? 'Analyzing Portfolio...' : 'Analyze Live Portfolio'}
           </button>
         </div>
 
         {USE_MOCK_API && (
           <p className="text-xs text-amber-600 dark:text-amber-400">
-            Live Gemini stock analysis requires <code>VITE_USE_MOCK_API=false</code> and backend running.
+            Live AI portfolio analysis is unavailable in offline demonstration mode.
           </p>
         )}
 
@@ -345,7 +344,7 @@ export default function StockAnalytics() {
         )}
 
         {/* Add Invested Stock Form */}
-        <form onSubmit={handleAddHolding} className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <form onSubmit={handleAddHolding} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <input
             type="text"
             value={newTicker}
@@ -384,7 +383,7 @@ export default function StockAnalytics() {
           <button
             type="submit"
             disabled={addingStock}
-            className="btn-primary justify-center text-sm disabled:opacity-60"
+            className="btn-primary justify-center text-sm sm:col-span-2 lg:col-span-1 disabled:opacity-60"
           >
             <Plus className="h-4 w-4" />
             {addingStock ? 'Fetching Quote...' : 'Add Stock'}
@@ -393,7 +392,7 @@ export default function StockAnalytics() {
 
         {/* Holdings Table */}
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700/60">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[600px] text-left text-sm">
             <thead className="bg-slate-50 dark:bg-[#111D32] text-xs uppercase text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-2.5">Ticker</th>
@@ -488,16 +487,16 @@ export default function StockAnalytics() {
           </table>
         </div>
 
-        {/* Custom Gemini Analysis Question */}
+        {/* Custom AI Analysis Question */}
         <input
           type="text"
           value={analysisQuestion}
           onChange={(e) => setAnalysisQuestion(e.target.value)}
-          placeholder="Ask Gemini a specific question about your invested stocks..."
+          placeholder="Ask AI a specific question about your invested stocks..."
           className="enterprise-input text-sm"
         />
 
-        {/* Live Gemini Stock Output */}
+        {/* Live AI Stock Output */}
         {liveResult && (
           <div className="space-y-4 pt-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -530,14 +529,14 @@ export default function StockAnalytics() {
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5">
-                <p className="text-xs text-slate-500">Gemini Model</p>
-                <p className="text-sm font-bold text-[#2563EB] mt-1">
-                  {liveResult.model_used === 'pending' ? 'Analyzing...' : liveResult.model_used}
+                <p className="text-xs text-slate-500">Intelligence Status</p>
+                <p className="text-sm font-bold text-[#2563EB] mt-1 capitalize">
+                  {liveResult.ai_analysis?.confidence ? `${liveResult.ai_analysis.confidence} confidence` : 'Analyzing...'}
                 </p>
                 <p className="text-[11px] text-slate-400">
                   {liveResult.ai_analysis?.confidence
-                    ? `Confidence: ${liveResult.ai_analysis.confidence} • Tokens: ${liveResult.token_usage?.total_tokens ?? 0}`
-                    : 'Fetching Gemini insight...'}
+                    ? `${liveResult.portfolio_summary?.live_quotes_available ?? 0}/${liveResult.portfolio_summary?.holdings_count ?? 0} live quotes`
+                    : 'Fetching AI insight...'}
                 </p>
               </div>
             </div>
@@ -671,7 +670,7 @@ export default function StockAnalytics() {
             {liveResult.ai_analysis && (
             <div className="rounded-xl border border-[#2563EB]/30 bg-[#2563EB]/5 dark:bg-[#2563EB]/10 p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                Gemini Executive Summary
+                AI Executive Summary
               </p>
               <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
                 {liveResult.ai_analysis?.executive_summary}

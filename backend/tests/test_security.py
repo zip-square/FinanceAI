@@ -219,3 +219,67 @@ def test_user_management_strictly_admin_only(
 
     del_resp = client.delete(f"/api/v1/users/{member_id}", headers=admin_headers)
     assert del_resp.status_code == 200
+
+
+def test_auth_register_confirmed_user_bypasses_email_limit(
+    client: TestClient, monkeypatch
+) -> None:
+    from pydantic import SecretStr
+    from app.config import Settings, get_settings
+
+    class _FakeResp:
+        def __init__(self, status_code: int, body: dict) -> None:
+            self.status_code = status_code
+            self._body = body
+            self.content = b"{}"
+
+        def json(self) -> dict:
+            return self._body
+
+    calls: list[tuple[str, dict]] = []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            pass
+
+        def post(self, url: str, headers: dict, json: dict) -> _FakeResp:
+            calls.append((url, json))
+            if "/admin/users" in url:
+                return _FakeResp(201, {"id": "user-123", "email": json["email"]})
+            return _FakeResp(
+                200,
+                {
+                    "access_token": "tok-abc",
+                    "refresh_token": "ref-xyz",
+                    "user": {"id": "user-123", "email": json["email"]},
+                },
+            )
+
+    monkeypatch.setattr("app.api.dashboard.httpx.Client", _FakeClient)
+    test_settings = Settings(
+        SUPABASE_URL="https://example.supabase.co",
+        SUPABASE_ANON_KEY=SecretStr("anon-test-key"),
+        SUPABASE_SERVICE_ROLE_KEY=SecretStr("service-role-test-key"),
+        ENVIRONMENT="test",
+    )
+    client.app.dependency_overrides[get_settings] = lambda: test_settings
+
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Meera Textiles",
+            "email": "meera@loomcraft.test",
+            "password": "StrongPassword123",
+            "company_name": "LoomCraft Knitwear",
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()["data"]
+    assert data["access_token"] == "tok-abc"
+    assert calls[0][1]["email_confirm"] is True

@@ -69,7 +69,7 @@ export default function VoiceAgentModal({ open, onClose }) {
   const [liveTranscript, setLiveTranscript] = useState('');
   const [lastHeard, setLastHeard] = useState('');
   const [spokenCaption, setSpokenCaption] = useState(
-    'JARVIS online. Connecting to Gemini & live market feeds...'
+    'JARVIS online. Connecting to live market & intelligence feeds...'
   );
   const [latestDetail, setLatestDetail] = useState(null);
   const [inputText, setInputText] = useState('');
@@ -379,7 +379,7 @@ export default function VoiceAgentModal({ open, onClose }) {
         setEmotion('cautious');
         setErrorMsg(
           err.message ||
-            'Gemini request failed. Verify backend is running and GEMINI_API_KEY is set.'
+            'Voice intelligence request failed. Please try again shortly.'
         );
         if (openRef.current && !micDeniedRef.current) scheduleListeningRestart(400);
       }
@@ -540,16 +540,16 @@ export default function VoiceAgentModal({ open, onClose }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4">
-      <div className="relative w-full max-w-xl rounded-3xl border border-cyan-500/35 bg-gradient-to-b from-[#0F172A] via-[#0B1220] to-[#060B16] text-white shadow-2xl shadow-cyan-500/20 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-2.5 sm:p-4">
+      <div className="relative w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-2xl sm:rounded-3xl border border-cyan-500/35 bg-gradient-to-b from-[#0F172A] via-[#0B1220] to-[#060B16] text-white shadow-2xl shadow-cyan-500/20">
         {/* Top Controls */}
-        <div className="flex items-center justify-between px-5 pt-4 gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 px-3 py-1 text-[11px] font-semibold text-cyan-300">
+        <div className="flex flex-wrap items-center justify-between px-3.5 sm:px-5 pt-3.5 sm:pt-4 gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 px-2.5 sm:px-3 py-1 text-[11px] font-semibold text-cyan-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             {t('jarvisTitle')}
           </span>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {speechSupported && (
               <button
                 type="button"
@@ -627,8 +627,8 @@ export default function VoiceAgentModal({ open, onClose }) {
         </div>
 
         {/* Center: 3D Interactive Toy Face Only */}
-        <div className="px-6 pt-3 pb-4 flex flex-col items-center text-center">
-          <AIFaceAvatar phase={phase} emotion={emotion} size={184} />
+        <div className="px-4 sm:px-6 pt-2 sm:pt-3 pb-4 flex flex-col items-center text-center">
+          <AIFaceAvatar phase={phase} emotion={emotion} size={160} />
 
           {/* Live Heard Transcript / Caption */}
           {(liveTranscript || lastHeard) && (
@@ -682,8 +682,7 @@ export default function VoiceAgentModal({ open, onClose }) {
                 className="w-full flex items-center justify-between text-xs font-semibold text-cyan-400 hover:text-cyan-300 py-1"
               >
                 <span>
-                  Detailed Gemini Analysis ({latestDetail.model_used} •{' '}
-                  {latestDetail.token_usage?.total_tokens ?? 0} tokens)
+                  Detailed AI Analysis ({latestDetail.suggested_follow_ups?.length ? 'Grounded' : 'Live'})
                 </span>
                 {showDetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>

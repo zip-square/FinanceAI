@@ -21,7 +21,7 @@ export default function AIInsights() {
   const [asking, setAsking] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [lastRefreshed, setLastRefreshed] = useState(
-    USE_MOCK_API ? 'Static Demo Snapshot' : 'Live Gemini + DSS Ready'
+    USE_MOCK_API ? 'Snapshot Ready' : 'Live Decision Intelligence'
   );
   const [liveInsight, setLiveInsight] = useState(null);
   const [question, setQuestion] = useState('');
@@ -29,9 +29,7 @@ export default function AIInsights() {
     {
       id: 'msg-1',
       sender: 'assistant',
-      text: USE_MOCK_API
-        ? 'Welcome to FinTechPulse AI Insights (Demo Mode). Select a company or ask a question below.'
-        : 'Connected to Garment Connect Decision Support & Google Gemini Backend. Ask a management, financial, or operations question grounded in your verified organisation data.',
+      text: 'Connected to FinTechPulse Decision Support. Ask a management, financial, or operations question grounded in your organisation data.',
     },
   ]);
 
@@ -65,9 +63,9 @@ export default function AIInsights() {
         save_report: false,
       });
       setLiveInsight(res.ai_interpretation);
-      setLastRefreshed(`Gemini Live (${new Date().toLocaleTimeString()})`);
+      setLastRefreshed(`AI Live (${new Date().toLocaleTimeString()})`);
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to generate Gemini insights.');
+      setErrorMsg(err.message || 'Failed to generate AI insights.');
     } finally {
       setGenerating(false);
     }
@@ -140,13 +138,11 @@ export default function AIInsights() {
               AI Insights Workspace
             </h1>
             <span className="rounded-full bg-[#2563EB]/15 text-[#2563EB] px-2.5 py-0.5 text-xs font-semibold">
-              {USE_MOCK_API ? 'Demo Mode' : 'Live Gemini DSS'}
+              Live Decision Support
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            {USE_MOCK_API
-              ? 'Frontend demonstration mode. Set VITE_USE_MOCK_API=false to query the live Gemini backend.'
-              : 'Connected to /api/v1/financial/analyze and /api/v1/decision-support.'}
+            Evidence-backed executive financial &amp; operational intelligence.
           </p>
         </div>
 

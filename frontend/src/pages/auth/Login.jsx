@@ -84,15 +84,10 @@ export default function Login() {
       title="Sign in to FinTechPulse"
       subtitle="Access financial analytics, stock intelligence, and technology telemetry."
     >
-      {USE_MOCK_API ? (
-        <div className="mb-5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3.5 py-2.5 text-xs text-blue-700 dark:text-blue-300">
-          <strong>Mock Auth Notice:</strong> Uses local demonstration credentials. Set{' '}
-          <code>VITE_USE_MOCK_API=false</code> for Supabase authentication.
-        </div>
-      ) : (
+      {!USE_MOCK_API && (
         <div className="mb-5 rounded-lg border border-[#16A34A]/30 bg-[#16A34A]/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-          <strong>Supabase Auth Connected:</strong> Sign in with your registered Supabase account,
-          or click <strong>Create an account</strong> below to register a new user.
+          Sign in with your FinTechPulse account, or click <strong>Create an account</strong> below
+          to get started immediately.
         </div>
       )}
 

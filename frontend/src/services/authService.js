@@ -27,15 +27,14 @@ function toDisplayRole(roleName) {
 
 function requireSupabaseConfig() {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    throw new Error(
-      'Supabase Auth is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env, or set VITE_USE_MOCK_API=true for demo mode.'
-    );
+    throw new Error('Authentication service configuration is incomplete. Please contact support.');
   }
 }
 
 function extractSupabaseError(err) {
   const data = err?.response?.data;
   const raw =
+    data?.detail ||
     data?.error_description ||
     data?.msg ||
     data?.message ||
@@ -43,11 +42,15 @@ function extractSupabaseError(err) {
     err?.message ||
     'Authentication request failed.';
 
-  if (String(raw).toLowerCase().includes('invalid login credentials')) {
-    return 'Invalid email or password. If you have not registered this user in Supabase yet, click "Create an account" below.';
+  const lower = String(raw).toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Invalid email or password. If you do not have an account yet, click "Create an account" below.';
   }
-  if (String(raw).toLowerCase().includes('email not confirmed')) {
-    return 'Please confirm your email address from the Supabase verification email before signing in.';
+  if (lower.includes('email not confirmed')) {
+    return 'Please confirm your email address from the verification email before signing in.';
+  }
+  if (lower.includes('rate limit')) {
+    return 'Email sending limit temporarily reached. Please register directly or wait a few minutes before retrying.';
   }
   return raw;
 }
@@ -165,6 +168,45 @@ export const authService = {
 
   async register({ fullName, email, password, companyName = '', role = 'Analyst' }) {
     if (!USE_MOCK_API) {
+      // Try server-side confirmed registration first so free-tier email rate limits are never triggered
+      try {
+        const regRes = await apiClient.post('/auth/register', {
+          full_name: fullName.trim(),
+          email: email.trim(),
+          password,
+          company_name: companyName.trim() || undefined,
+        });
+        const regData = regRes?.data || {};
+        if (regData.access_token) {
+          const supaUser = regData.user || {};
+          const profile = await resolveBackendProfile(
+            regData.access_token,
+            supaUser,
+            companyName.trim()
+          );
+          return {
+            accessToken: regData.access_token,
+            refreshToken: regData.refresh_token || '',
+            companyId: profile.companyId,
+            user: {
+              id: supaUser.id,
+              name: fullName.trim(),
+              email: supaUser.email || email,
+              role: profile.role,
+              backendRole: profile.backendRole,
+              companyId: profile.companyId,
+              status: 'Active',
+            },
+          };
+        }
+      } catch (serverErr) {
+        const msg = String(serverErr?.message || '');
+        if (msg.toLowerCase().includes('already exists')) {
+          throw serverErr;
+        }
+        // Only fall back to direct client signup if /auth/register is unavailable (e.g. 404/503)
+      }
+
       requireSupabaseConfig();
       try {
         const { data } = await axios.post(

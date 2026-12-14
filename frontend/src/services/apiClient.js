@@ -204,7 +204,7 @@ apiClient.interceptors.response.use(
       error?.response?.data?.detail ||
       error?.response?.data?.message ||
       (error?.code === 'ERR_NETWORK'
-        ? `Cannot reach backend API at ${API_BASE_URL}. Ensure the FastAPI server is running.`
+        ? 'Unable to reach the FinTechPulse service right now. Please try again.'
         : error?.message) ||
       'An unexpected network error occurred.';
     return Promise.reject(new Error(message));

@@ -78,25 +78,25 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* API Configuration Info */}
+      {/* Platform Status Info */}
       <div className="enterprise-card p-6 space-y-3">
         <div className="flex items-center gap-2.5">
           <Server className="h-5 w-5 text-[#2563EB]" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Backend API Integration Status
+            Workspace Service Status
           </h2>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="rounded-lg bg-slate-50 dark:bg-[#111D32] p-3 border border-slate-200 dark:border-slate-700/60">
-            <span className="text-slate-400">Configured Base URL</span>
-            <p className="mt-1 font-mono font-semibold text-slate-800 dark:text-slate-200">
-              {API_BASE_URL}
+            <span className="text-slate-400">Connection</span>
+            <p className="mt-1 font-semibold text-slate-800 dark:text-slate-200">
+              {USE_MOCK_API ? 'Offline Preview' : 'Live Encrypted Cloud'}
             </p>
           </div>
           <div className="rounded-lg bg-slate-50 dark:bg-[#111D32] p-3 border border-slate-200 dark:border-slate-700/60">
             <span className="text-slate-400">Service Mode</span>
             <p className="mt-1 font-semibold text-[#16A34A]">
-              {USE_MOCK_API ? 'Local Mock Data Mode (Frontend Only)' : 'Live Backend API'}
+              {USE_MOCK_API ? 'Preview Mode' : 'Live Intelligence Active'}
             </p>
           </div>
         </div>

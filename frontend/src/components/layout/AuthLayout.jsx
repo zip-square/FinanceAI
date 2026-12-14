@@ -23,32 +23,29 @@ export default function AuthLayout({ title, subtitle, children }) {
           <div className="mt-14 max-w-md">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB]/20 border border-[#2563EB]/40 px-3 py-1 text-xs font-medium text-blue-300">
               <ShieldCheck className="h-3.5 w-3.5" />
-              {USE_MOCK_API ? 'Frontend Architecture Demo' : 'Live Gemini + Supabase Platform'}
+              Enterprise Intelligence Platform
             </span>
             <h2 className="mt-4 text-3xl font-bold leading-tight">
               Financial & Technology Intelligence in One Workspace
             </h2>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-              Track real-time equity benchmarks, compare enterprise fundamentals across NVIDIA,
-              Microsoft, Google, Amazon, and Tesla, and explore sector growth telemetry.
+              Track real-time equity benchmarks, compare enterprise fundamentals across leading
+              technology &amp; garment companies, and explore sector growth telemetry.
             </p>
           </div>
         </div>
 
         <div className="rounded-xl bg-[#16243A] border border-slate-700/70 p-4 text-xs text-slate-300">
-          <p className="font-semibold text-white mb-1">
-            {USE_MOCK_API ? 'Backend Integration Notice' : 'Live Platform Security'}
-          </p>
+          <p className="font-semibold text-white mb-1">Enterprise Workspace Security</p>
           <p className="text-slate-400 leading-relaxed">
-            {USE_MOCK_API
-              ? 'This screen uses mock frontend authentication only. Set VITE_USE_MOCK_API=false for live Supabase Auth and Gemini AI.'
-              : 'Protected by Supabase JWT authentication, automatic token refresh, and Google Gemini intelligence.'}
+            Protected by encrypted authentication, role-based access control, and real-time decision
+            intelligence.
           </p>
         </div>
       </div>
 
       {/* Right Form Panel */}
-      <div className="flex-1 flex flex-col justify-between p-6 sm:p-10">
+      <div className="flex-1 flex flex-col justify-between p-4 sm:p-8 lg:p-10">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5 lg:hidden">
             <div className="h-9 w-9 rounded-lg bg-[#2563EB] flex items-center justify-center">

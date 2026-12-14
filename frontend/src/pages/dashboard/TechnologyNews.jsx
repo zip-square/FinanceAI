@@ -115,7 +115,7 @@ export default function TechnologyNews() {
       const brief = await newsService.analyzeNewsWithGemini({ category, query, language });
       setAiBrief(brief);
     } catch (err) {
-      setAiError(err.message || 'Gemini news brief failed.');
+      setAiError(err.message || 'AI news brief is temporarily unavailable.');
     } finally {
       setAiLoading(false);
     }
@@ -128,17 +128,15 @@ export default function TechnologyNews() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
             Technical &amp; Stock Market News
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            {USE_MOCK_API
-              ? 'Curated enterprise briefings across AI, cloud, semiconductors, and robotics.'
-              : 'Real-time technology & equity market headlines paired with Gemini News Intelligence.'}
+            Real-time technology &amp; equity market headlines paired with AI News Intelligence.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
@@ -155,10 +153,10 @@ export default function TechnologyNews() {
               type="button"
               onClick={handleAnalyzeNews}
               disabled={aiLoading}
-              className="btn-primary text-xs py-2.5"
+              className="btn-primary flex-1 sm:flex-none justify-center text-xs py-2.5"
             >
               <Sparkles className={`h-4 w-4 ${aiLoading ? 'animate-spin' : ''}`} />
-              {aiLoading ? 'Analyzing News...' : 'Gemini News Brief'}
+              {aiLoading ? 'Analyzing News...' : 'AI News Brief'}
             </button>
           )}
 
@@ -166,14 +164,14 @@ export default function TechnologyNews() {
             type="button"
             onClick={loadNews}
             disabled={loading}
-            className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16243A]"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16243A]"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* Gemini Live News Brief */}
+      {/* AI Live News Brief */}
       {aiError && (
         <div className="rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-4 py-3 text-sm text-[#DC4545]">
           {aiError}
@@ -182,13 +180,13 @@ export default function TechnologyNews() {
 
       {aiBrief && (
         <div className="enterprise-card p-5 border-[#2563EB]/40 bg-[#2563EB]/5 dark:bg-[#2563EB]/10 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#2563EB] flex items-center gap-2">
               <Sparkles className="h-4 w-4" />
-              Gemini Market News Intelligence ({aiBrief.articles_analyzed} live headlines analyzed)
+              AI Market News Intelligence ({aiBrief.articles_analyzed} live headlines analyzed)
             </h2>
-            <span className="text-[11px] text-slate-400">
-              {aiBrief.model_used} • {aiBrief.token_usage?.total_tokens ?? 0} tokens
+            <span className="text-[11px] text-slate-400 capitalize">
+              Confidence: {aiBrief.confidence}
             </span>
           </div>
           <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">

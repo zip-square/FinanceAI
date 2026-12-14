@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { USE_MOCK_API } from '../../services/apiClient';
 
 const MAJOR_INTELLIGENCE_ITEMS = [
   { to: '/stocks', labelKey: 'stockAnalysis', icon: TrendingUp },
@@ -106,9 +105,6 @@ export default function Sidebar({ mobileOpen, onClose }) {
         <div className="rounded-lg bg-slate-50 dark:bg-[#16243A] border border-slate-200 dark:border-slate-700/60 p-3">
           <p className="text-xs font-semibold text-slate-900 dark:text-white">
             Role: {user?.role || 'Guest'}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {USE_MOCK_API ? 'Demo Frontend Mode • Mock Data' : 'Live Gemini + FastAPI Mode'}
           </p>
         </div>
       </div>

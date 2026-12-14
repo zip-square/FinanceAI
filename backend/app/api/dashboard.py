@@ -7,8 +7,10 @@ from typing import Any, Literal
 import uuid
 
 from fastapi import APIRouter, Depends
+import httpx
 from pydantic import BaseModel, Field
 
+from app.config import Settings, get_settings
 from app.database.repositories import DataRepository
 from app.dependencies import (
     get_current_user,
@@ -25,6 +27,99 @@ from app.utils.calculations import calculate_cross_border_analysis, calculate_fi
 from app.utils.error_handlers import AppError, NotFoundError
 
 router = APIRouter(tags=["Dashboard"])
+
+
+class RegisterUserRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8, max_length=128)
+    company_name: str | None = Field(default=None, max_length=150)
+
+
+@router.post("/auth/register", response_model=APIResponse[dict[str, Any]], status_code=201)
+def register_user_account(
+    payload: RegisterUserRequest,
+    settings: Settings = Depends(get_settings),
+) -> APIResponse[dict[str, Any]]:
+    """Create a confirmed user account via Auth Admin API (bypasses free-tier SMTP rate limits) and return session."""
+    supa_url = (settings.SUPABASE_URL or "").strip().rstrip("/")
+    service_key = settings.SUPABASE_SERVICE_ROLE_KEY.get_secret_value() if settings.SUPABASE_SERVICE_ROLE_KEY else ""
+    anon_key = settings.SUPABASE_ANON_KEY.get_secret_value() if settings.SUPABASE_ANON_KEY else ""
+
+    if not supa_url or not service_key or not anon_key:
+        raise AppError(
+            "Registration service is not configured on the server.",
+            status_code=503,
+            error_code="AUTH_UNAVAILABLE",
+        )
+
+    clean_email = str(payload.email).strip().lower()
+    user_meta = {
+        "full_name": payload.full_name.strip(),
+        "company_name": (payload.company_name or "").strip() or None,
+    }
+
+    try:
+        with httpx.Client(timeout=12.0) as client:
+            create_resp = client.post(
+                f"{supa_url}/auth/v1/admin/users",
+                headers={
+                    "apikey": service_key,
+                    "Authorization": f"Bearer {service_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "email": clean_email,
+                    "password": payload.password,
+                    "email_confirm": True,
+                    "user_metadata": user_meta,
+                },
+            )
+            if create_resp.status_code >= 400:
+                body = create_resp.json() if create_resp.content else {}
+                raw_msg = str(body.get("msg") or body.get("message") or body.get("error_description") or "").lower()
+                if "already" in raw_msg or "exists" in raw_msg or create_resp.status_code == 422:
+                    raise AppError(
+                        "An account with this email already exists. Please sign in instead.",
+                        status_code=409,
+                        error_code="EMAIL_EXISTS",
+                    )
+                raise AppError(
+                    "Unable to create account right now. Please try again.",
+                    status_code=400,
+                    error_code="REGISTRATION_FAILED",
+                )
+
+            token_resp = client.post(
+                f"{supa_url}/auth/v1/token?grant_type=password",
+                headers={
+                    "apikey": anon_key,
+                    "Content-Type": "application/json",
+                },
+                json={"email": clean_email, "password": payload.password},
+            )
+            if token_resp.status_code >= 400:
+                raise AppError(
+                    "Account created. Please sign in with your email and password.",
+                    status_code=200,
+                    error_code="SIGNIN_REQUIRED",
+                )
+            token_data = token_resp.json()
+            return APIResponse(
+                data={
+                    "access_token": token_data.get("access_token"),
+                    "refresh_token": token_data.get("refresh_token", ""),
+                    "user": token_data.get("user") or {},
+                }
+            )
+    except AppError:
+        raise
+    except Exception:
+        raise AppError(
+            "Unable to reach authentication service. Please try again.",
+            status_code=502,
+            error_code="AUTH_SERVICE_ERROR",
+        )
 
 
 @router.get("/auth/me", response_model=APIResponse[dict[str, Any]])
