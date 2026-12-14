@@ -37,78 +37,91 @@ export default function Dashboard() {
   if (loading) return <LoadingState message="Loading executive overview..." />;
   if (error) return <ErrorState message={error} onRetry={execute} />;
 
-  const { companies = [], revenueTimeline = [], recentUpdates = [] } = data || {};
+  const { companies = [], revenueTimeline = [], recentUpdates = [], liveDashboard = null } = data || {};
   const totalRevenue = companies.reduce((sum, c) => sum + c.annualRevenue, 0);
   const totalMarketCap = companies.reduce((sum, c) => sum + c.marketCap, 0);
   const activeStock = companies.find((c) => c.ticker === selectedTicker) || companies[0];
   const avgDailyChange =
     companies.reduce((sum, c) => sum + c.dailyChangePercent, 0) / (companies.length || 1);
 
+  const finLive = liveDashboard?.financial_overview || {};
+  const opsLive = liveDashboard?.operations_overview || {};
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Executive Overview Dashboard
+            {liveDashboard ? `${liveDashboard.company_name} Dashboard` : 'Executive Overview Dashboard'}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Consolidated financial intelligence across 5 tracked technology leaders.
+            {liveDashboard
+              ? 'Live Garment Connect financial, cross-border, and 24-hour operations telemetry.'
+              : 'Consolidated financial intelligence across 5 tracked technology leaders.'}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <label htmlFor="focus-ticker" className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Focus Stock:
-          </label>
-          <select
-            id="focus-ticker"
-            value={selectedTicker}
-            onChange={(e) => setSelectedTicker(e.target.value)}
-            className="enterprise-input w-auto py-1.5 text-xs font-semibold"
-          >
-            {companies.map((c) => (
-              <option key={c.ticker} value={c.ticker}>
-                {c.name} ({c.ticker})
-              </option>
-            ))}
-          </select>
+          {liveDashboard ? (
+            <Link to="/garment-connect" className="btn-primary text-xs py-2">
+              Open Garment Connect Workspace →
+            </Link>
+          ) : (
+            <>
+              <label htmlFor="focus-ticker" className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Focus Stock:
+              </label>
+              <select
+                id="focus-ticker"
+                value={selectedTicker}
+                onChange={(e) => setSelectedTicker(e.target.value)}
+                className="enterprise-input w-auto py-1.5 text-xs font-semibold"
+              >
+                {companies.map((c) => (
+                  <option key={c.ticker} value={c.ticker}>
+                    {c.name} ({c.ticker})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       </div>
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          title="Total Combined Revenue"
-          value={formatCurrency(totalRevenue, true)}
-          changePercent={18.6}
-          subtitle="Annualized (5 Leaders)"
+          title={liveDashboard ? 'Total Incoming Funds' : 'Total Combined Revenue'}
+          value={formatCurrency(liveDashboard ? finLive.total_incoming || 0 : totalRevenue, !liveDashboard)}
+          changePercent={liveDashboard ? undefined : 18.6}
+          subtitle={liveDashboard ? `${finLive.transaction_count || 0} transactions` : 'Annualized (5 Leaders)'}
           icon={DollarSign}
         />
         <KpiCard
-          title="Combined Market Cap"
-          value={formatCurrency(totalMarketCap, true)}
-          changePercent={2.14}
-          subtitle="Enterprise Valuation"
+          title={liveDashboard ? 'Net Cash Flow' : 'Combined Market Cap'}
+          value={formatCurrency(liveDashboard ? finLive.net_cash_flow || 0 : totalMarketCap, !liveDashboard)}
+          changePercent={liveDashboard ? undefined : 2.14}
+          subtitle={liveDashboard ? `${finLive.delayed_transactions_count || 0} delayed payments` : 'Enterprise Valuation'}
           icon={Landmark}
           accentColor="text-indigo-500 bg-indigo-500/10"
         />
         <KpiCard
-          title={`${activeStock?.ticker} Stock Price`}
-          value={formatCurrency(activeStock?.stockPrice)}
-          changePercent={activeStock?.dailyChangePercent}
-          subtitle={activeStock?.name}
+          title={liveDashboard ? '24h Turnaround SLA' : `${activeStock?.ticker} Stock Price`}
+          value={liveDashboard ? `${opsLive.sla_compliance_rate_pct ?? 0}%` : formatCurrency(activeStock?.stockPrice)}
+          changePercent={liveDashboard ? undefined : activeStock?.dailyChangePercent}
+          subtitle={liveDashboard ? `${opsLive.delayed_orders_count || 0} delayed orders` : activeStock?.name}
           icon={TrendingUp}
           accentColor={
-            activeStock?.dailyChangePercent >= 0
+            (liveDashboard ? true : activeStock?.dailyChangePercent >= 0)
               ? 'text-[#16A34A] bg-[#16A34A]/10'
               : 'text-[#DC4545] bg-[#DC4545]/10'
           }
         />
         <KpiCard
-          title="Index Daily Movement"
-          value={formatPercent(avgDailyChange)}
-          changePercent={avgDailyChange}
-          subtitle="5-Company Equal Weight"
+          title={liveDashboard ? 'Hygiene Compliance' : 'Index Daily Movement'}
+          value={liveDashboard ? `${opsLive.hygiene_compliance_rate_pct ?? 0}%` : formatPercent(avgDailyChange)}
+          changePercent={liveDashboard ? undefined : avgDailyChange}
+          subtitle={liveDashboard ? `Worker avg: ${opsLive.worker_satisfaction_avg ?? 'N/A'}/5.0` : '5-Company Equal Weight'}
           icon={Activity}
           accentColor="text-amber-500 bg-amber-500/10"
         />

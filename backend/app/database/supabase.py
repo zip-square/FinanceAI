@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from supabase import Client, create_client
@@ -25,10 +26,34 @@ class SupabaseManager:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._service_client: Client | None = None
+        self._schema_ready_cache: tuple[float, bool] | None = None
 
     @property
     def is_configured(self) -> bool:
         return self._settings.is_supabase_configured
+
+    def has_schema_tables(self) -> bool:
+        """Check with a short TTL cache whether required schema tables exist in Supabase."""
+        if not self.is_configured:
+            return False
+        now = time.monotonic()
+        if self._schema_ready_cache is not None:
+            cached_at, cached_val = self._schema_ready_cache
+            if now - cached_at < 15.0:
+                return cached_val
+        try:
+            client = self.get_service_client()
+            client.table(Tables.COMPANIES).select("id").limit(1).execute()
+            self._schema_ready_cache = (now, True)
+            return True
+        except Exception as exc:
+            err_msg = str(getattr(exc, "message", None) or exc)
+            err_code = str(getattr(exc, "code", "") or "")
+            if err_code == "PGRST205" or "schema cache" in err_msg.lower() or "does not exist" in err_msg.lower():
+                self._schema_ready_cache = (now, False)
+                return False
+            self._schema_ready_cache = (now, True)
+            return True
 
     def get_service_client(self) -> Client:
         """Return a lazy-initialized backend-only Supabase client.

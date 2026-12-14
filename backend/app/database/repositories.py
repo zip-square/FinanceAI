@@ -122,7 +122,11 @@ class DataRepository:
 
     @property
     def uses_supabase(self) -> bool:
-        return bool(self._supabase and self._supabase.is_configured)
+        if not (self._supabase and self._supabase.is_configured):
+            return False
+        if self._supabase._settings.ENVIRONMENT == "test":
+            return True
+        return self._supabase.has_schema_tables()
 
     def _client(self, access_token: str | None = None) -> Any:
         assert self._supabase is not None

@@ -1,14 +1,44 @@
-import apiClient, { USE_MOCK_API, mockDelay } from './apiClient';
+import apiClient, {
+  COMPANY_STORAGE_KEY,
+  USE_MOCK_API,
+  mockDelay,
+} from './apiClient';
 import {
   COMPANIES,
   AGGREGATE_REVENUE_TIMELINE,
   RECENT_COMPANY_UPDATES,
 } from '../data/sampleData';
 
+async function withAutoOrgBootstrap(requestFn) {
+  try {
+    return await requestFn();
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (
+      msg.includes('no active organisation membership') ||
+      msg.includes('active membership access')
+    ) {
+      localStorage.removeItem(COMPANY_STORAGE_KEY);
+      sessionStorage.removeItem(COMPANY_STORAGE_KEY);
+      const boot = await apiClient.post('/auth/bootstrap-org', {
+        company_name: 'Garment Connect Organisation',
+        country: 'India',
+        base_currency: 'USD',
+      });
+      const companyId = boot?.data?.company_id;
+      if (companyId) {
+        localStorage.setItem(COMPANY_STORAGE_KEY, companyId);
+      }
+      return await requestFn();
+    }
+    throw err;
+  }
+}
+
 export const companyService = {
   async getAllCompanies() {
     if (!USE_MOCK_API) {
-      const dashResp = await apiClient.get('/dashboard');
+      const dashResp = await withAutoOrgBootstrap(() => apiClient.get('/dashboard'));
       const dash = dashResp?.data;
       if (!dash) return [];
       return [
@@ -17,6 +47,7 @@ export const companyService = {
           name: dash.company_name,
           fullName: dash.company_name,
           ticker: 'GC-ORG',
+          logoBg: '#2563EB',
           industry: 'Garment & Textile',
           annualRevenue: dash.financial_overview?.total_incoming || 0,
           marketCap: dash.financial_overview?.net_cash_flow || 0,
@@ -24,6 +55,7 @@ export const companyService = {
           dailyChangePercent: 0,
           revenueGrowthYoY: 0,
           aiReadinessScore: dash.operations_overview?.hygiene_compliance_rate_pct || 0,
+          stockHistory: { '1Y': [] },
         },
       ];
     }
@@ -42,16 +74,39 @@ export const companyService = {
 
   async getOverviewSummary() {
     if (!USE_MOCK_API) {
-      const [dashResp, weeklyResp] = await Promise.all([
-        apiClient.get('/dashboard'),
-        apiClient.get('/financial/weekly').catch(() => ({ data: { weeks: [] } })),
-      ]);
+      const dashResp = await withAutoOrgBootstrap(() => apiClient.get('/dashboard'));
+      const weeklyResp = await apiClient
+        .get('/financial/weekly')
+        .catch(() => ({ data: { weeks: [] } }));
       const dash = dashResp?.data || {};
       const weeks = weeklyResp?.data?.weeks || [];
       const stockPoints = weeks.map((w) => ({
         label: w.week_label,
         price: w.net_cash_flow,
       }));
+      const alerts = dash.recent_alerts || [];
+      const updates =
+        alerts.length > 0
+          ? alerts.map((alert, idx) => ({
+              id: `alert-${idx}`,
+              ticker: 'GC',
+              title: alert,
+              detail: dash.company_name || 'Garment Connect Organisation',
+              timestamp: new Date().toISOString().slice(0, 10),
+              impact: alert.startsWith('[HIGH]') ? 'Negative' : 'Neutral',
+            }))
+          : [
+              {
+                id: 'gc-ready',
+                ticker: 'GC',
+                title: 'Workspace Ready — Upload Financial or Operations Dataset',
+                detail:
+                  'Open Garment Connect in the sidebar to upload CSV/XLSX transactions, cross-border movements, or turnaround records.',
+                timestamp: new Date().toISOString().slice(0, 10),
+                impact: 'Positive',
+              },
+            ];
+
       return {
         liveDashboard: dash,
         companies: [
@@ -59,6 +114,7 @@ export const companyService = {
             id: dash.company_id || 'org',
             name: dash.company_name || 'Garment Connect Organisation',
             ticker: 'GC-ORG',
+            logoBg: '#2563EB',
             industry: 'Garment & Textile',
             annualRevenue: dash.financial_overview?.total_incoming || 0,
             marketCap: dash.financial_overview?.net_cash_flow || 0,
@@ -74,13 +130,7 @@ export const companyService = {
           totalRevenue: w.total_incoming,
           aiSegment: w.total_outgoing,
         })),
-        recentUpdates: (dash.recent_alerts || []).map((alert, idx) => ({
-          id: `alert-${idx}`,
-          company: dash.company_name || 'Garment Connect',
-          title: alert,
-          date: new Date().toISOString().slice(0, 10),
-          impact: alert.startsWith('[HIGH]') ? 'Negative' : 'Neutral',
-        })),
+        recentUpdates: updates,
       };
     }
     return mockDelay({
