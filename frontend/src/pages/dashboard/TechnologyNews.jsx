@@ -44,10 +44,21 @@ function NewsVisualBanner({ category, accentColor = '#2563EB', compact = false }
   );
 }
 
+const LIVE_NEWS_CATEGORIES = [
+  'All',
+  'AI & Semiconductors',
+  'Cloud & Enterprise',
+  'Market Movers',
+  'EV & Robotics',
+  'Garment & Supply Tech',
+];
+
 export default function TechnologyNews() {
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
-  const [categories, setCategories] = useState(NEWS_CATEGORIES);
+  const [categories, setCategories] = useState(
+    USE_MOCK_API ? NEWS_CATEGORIES : LIVE_NEWS_CATEGORIES
+  );
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

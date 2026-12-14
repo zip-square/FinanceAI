@@ -20,6 +20,40 @@ const apiClient = axios.create({
   },
 });
 
+let bootstrapPromise = null;
+
+async function refreshOrgBootstrap(token) {
+  if (!bootstrapPromise) {
+    bootstrapPromise = (async () => {
+      localStorage.removeItem(COMPANY_STORAGE_KEY);
+      sessionStorage.removeItem(COMPANY_STORAGE_KEY);
+      const res = await axios.post(
+        `${API_BASE_URL}/auth/bootstrap-org`,
+        {
+          company_name: 'Garment Connect Organisation',
+          country: 'India',
+          base_currency: 'USD',
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 15000,
+        }
+      );
+      const companyId = res?.data?.data?.company_id;
+      if (companyId) {
+        localStorage.setItem(COMPANY_STORAGE_KEY, companyId);
+      }
+      return companyId;
+    })().finally(() => {
+      bootstrapPromise = null;
+    });
+  }
+  return bootstrapPromise;
+}
+
 // Request interceptor: attaches Supabase JWT access token and active X-Company-ID
 apiClient.interceptors.request.use(
   (config) => {
@@ -40,10 +74,39 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: normalizes API errors for UI consumption
+// Response interceptor: auto-recovers stale/missing X-Company-ID once & normalizes errors
 apiClient.interceptors.response.use(
   (response) => response.data,
-  (error) => {
+  async (error) => {
+    const originalRequest = error?.config;
+    const status = error?.response?.status;
+    const detail = String(error?.response?.data?.detail || '').toLowerCase();
+
+    if (
+      status === 403 &&
+      originalRequest &&
+      !originalRequest._retriedOrgBootstrap &&
+      (detail.includes('no active organisation membership') ||
+        detail.includes('active membership access'))
+    ) {
+      const token =
+        localStorage.getItem(TOKEN_STORAGE_KEY) ||
+        sessionStorage.getItem(TOKEN_STORAGE_KEY);
+      if (token) {
+        try {
+          originalRequest._retriedOrgBootstrap = true;
+          const newCompanyId = await refreshOrgBootstrap(token);
+          if (newCompanyId) {
+            originalRequest.headers = originalRequest.headers || {};
+            originalRequest.headers['X-Company-ID'] = newCompanyId;
+          }
+          return await apiClient.request(originalRequest);
+        } catch {
+          // fall through to normalized error
+        }
+      }
+    }
+
     const message =
       error?.response?.data?.detail ||
       error?.response?.data?.message ||

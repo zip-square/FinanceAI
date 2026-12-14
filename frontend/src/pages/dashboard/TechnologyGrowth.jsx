@@ -1,5 +1,5 @@
-import { useCallback } from 'react';
-import { Cpu, Cloud, Microchip, Bot } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { Cpu, Cloud, Microchip, Bot, Sparkles, AlertCircle } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -13,6 +13,8 @@ import {
   Legend,
 } from 'recharts';
 import { reportService } from '../../services/reportService';
+import { garmentConnectService } from '../../services/garmentConnectService';
+import { USE_MOCK_API } from '../../services/apiClient';
 import { useAsync } from '../../hooks/useAsync';
 import KpiCard from '../../components/common/KpiCard';
 import LoadingState from '../../components/common/LoadingState';
@@ -22,6 +24,27 @@ import ChartTooltip from '../../components/charts/ChartTooltip';
 export default function TechnologyGrowth() {
   const fetchGrowth = useCallback(() => reportService.getTechnologyGrowthData(), []);
   const { data, loading, error, execute } = useAsync(fetchGrowth, true);
+  const [aiBrief, setAiBrief] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+
+  const handleGeminiGrowth = async () => {
+    if (aiLoading || USE_MOCK_API) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await garmentConnectService.runAIAnalysis({
+        module: 'research',
+        prompt:
+          'Provide a concise technology growth intelligence brief covering AI, cloud, semiconductors, robotics, and textile automation opportunities.',
+      });
+      setAiBrief(res);
+    } catch (err) {
+      setAiError(err.message || 'Gemini technology growth analysis failed.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   if (loading) return <LoadingState message="Loading technology growth telemetry..." />;
   if (error) return <ErrorState message={error} onRetry={execute} />;
@@ -30,14 +53,59 @@ export default function TechnologyGrowth() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          Technology Growth &amp; Adoption
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Global market sizing, YoY sector expansion, and enterprise adoption velocity.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+            Technology Growth &amp; Adoption
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Global market sizing, YoY sector expansion, and enterprise adoption velocity.
+          </p>
+        </div>
+
+        {!USE_MOCK_API && (
+          <button
+            type="button"
+            onClick={handleGeminiGrowth}
+            disabled={aiLoading}
+            className="btn-primary text-xs py-2.5"
+          >
+            <Sparkles className={`h-4 w-4 ${aiLoading ? 'animate-spin' : ''}`} />
+            {aiLoading ? 'Analyzing Growth...' : 'Gemini Growth Brief'}
+          </button>
+        )}
       </div>
+
+      {aiError && (
+        <div className="flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-4 py-3 text-sm text-[#DC4545]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{aiError}</span>
+        </div>
+      )}
+
+      {aiBrief && (
+        <div className="enterprise-card p-5 border-[#2563EB]/40 bg-[#2563EB]/5 dark:bg-[#2563EB]/10 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#2563EB] flex items-center gap-2">
+              <Sparkles className="h-4 w-4" />
+              Gemini Technology Growth Intelligence
+            </h2>
+            <span className="text-[11px] text-slate-400">
+              {aiBrief.model_used} • {aiBrief.token_usage?.total_tokens ?? 0} tokens
+            </span>
+          </div>
+          <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+            {aiBrief.summary}
+          </p>
+          {aiBrief.key_insights?.length > 0 && (
+            <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+              {aiBrief.key_insights.map((ins, i) => (
+                <li key={i}>{ins}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Sector KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -161,7 +229,7 @@ export default function TechnologyGrowth() {
                     {row.marketSize2026}
                   </td>
                   <td className="px-5 py-3.5 text-right tabular-nums text-[#16A34A] font-semibold">
-                    +{row.yoyGrowth.toFixed(1)}%
+                    +{(row.yoyGrowth ?? 0).toFixed(1)}%
                   </td>
                   <td className="px-5 py-3.5 text-right tabular-nums">{row.cagr5Yr}</td>
                   <td className="px-5 py-3.5 text-right tabular-nums">{row.enterpriseAdoption}%</td>

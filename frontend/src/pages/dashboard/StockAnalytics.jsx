@@ -67,6 +67,8 @@ export default function StockAnalytics() {
   const [liveResult, setLiveResult] = useState(null);
   const [selectedLiveQuoteTicker, setSelectedLiveQuoteTicker] = useState('');
 
+  const autoAnalyzedRef = useState(() => ({ done: false }))[0];
+
   useEffect(() => {
     const paramTicker = searchParams.get('ticker');
     if (paramTicker) setSelectedTicker(paramTicker);
@@ -79,6 +81,30 @@ export default function StockAnalytics() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (!USE_MOCK_API && !autoAnalyzedRef.done && holdings.length > 0 && !liveResult && !analyzing) {
+      autoAnalyzedRef.done = true;
+      setAnalyzing(true);
+      stockService
+        .analyzeInvestedStocks({
+          holdings,
+          question: analysisQuestion,
+          fetchLiveQuotes: true,
+        })
+        .then((res) => {
+          setLiveResult(res);
+          const firstWithHistory = (res.quotes || []).find((q) => q.price_history?.length > 0);
+          setSelectedLiveQuoteTicker(
+            firstWithHistory?.ticker || res.quotes?.[0]?.ticker || ''
+          );
+        })
+        .catch((err) => {
+          setAnalysisError(err.message || 'Live stock analysis failed.');
+        })
+        .finally(() => setAnalyzing(false));
+    }
+  }, [analysisQuestion, analyzing, autoAnalyzedRef, holdings, liveResult]);
 
   const handleAddHolding = (e) => {
     e.preventDefault();
@@ -549,7 +575,7 @@ export default function StockAnalytics() {
               >
                 {isPositive ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
                 {isPositive ? '+' : ''}
-                {selected.dailyChange.toFixed(2)} ({formatPercent(selected.dailyChangePercent)})
+                {(selected.dailyChange ?? 0).toFixed(2)} ({formatPercent(selected.dailyChangePercent ?? 0)})
               </p>
             </div>
 
