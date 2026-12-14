@@ -14,3 +14,5 @@ data/*.sqlite3
 reports/
 **/reports/
 *.log
+.vercel/
+frontend/dist/
