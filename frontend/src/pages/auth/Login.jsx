@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LogIn, AlertCircle, CheckCircle2 } from 'lucide-react';
 import AuthLayout from '../../components/layout/AuthLayout';
 import { useAuth } from '../../context/AuthContext';
+import { USE_MOCK_API } from '../../services/apiClient';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@fintechpulse.io', pass: 'Admin@123' },
@@ -15,8 +16,8 @@ export default function Login() {
   const navigate = useNavigate();
   const { login, loading } = useAuth();
 
-  const [email, setEmail] = useState('admin@fintechpulse.io');
-  const [password, setPassword] = useState('Admin@123');
+  const [email, setEmail] = useState(USE_MOCK_API ? 'admin@fintechpulse.io' : '');
+  const [password, setPassword] = useState(USE_MOCK_API ? 'Admin@123' : '');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [formErrors, setFormErrors] = useState({});
@@ -66,10 +67,17 @@ export default function Login() {
       title="Sign in to FinTechPulse"
       subtitle="Access financial analytics, stock intelligence, and technology telemetry."
     >
-      <div className="mb-5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3.5 py-2.5 text-xs text-blue-700 dark:text-blue-300">
-        <strong>Mock Auth Notice:</strong> Uses local demonstration credentials. Real backend
-        authentication will be integrated later.
-      </div>
+      {USE_MOCK_API ? (
+        <div className="mb-5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3.5 py-2.5 text-xs text-blue-700 dark:text-blue-300">
+          <strong>Mock Auth Notice:</strong> Uses local demonstration credentials. Set{' '}
+          <code>VITE_USE_MOCK_API=false</code> for Supabase authentication.
+        </div>
+      ) : (
+        <div className="mb-5 rounded-lg border border-[#16A34A]/30 bg-[#16A34A]/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+          <strong>Supabase Auth Connected:</strong> Sign in with your registered Supabase account,
+          or click <strong>Create an account</strong> below to register a new user.
+        </div>
+      )}
 
       {serverError && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-3.5 py-2.5 text-sm text-[#DC4545]">
@@ -156,28 +164,29 @@ export default function Login() {
         </button>
       </form>
 
-      {/* Quick-fill Demo Role Selector */}
-      <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2.5">
-          Quick-fill Demonstration Role:
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {DEMO_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.role}
-              type="button"
-              onClick={() => fillDemo(acc)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                email === acc.email
-                  ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#111D32]'
-              }`}
-            >
-              {acc.role}
-            </button>
-          ))}
+      {USE_MOCK_API && (
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2.5">
+            Quick-fill Demonstration Role:
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.role}
+                type="button"
+                onClick={() => fillDemo(acc)}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  email === acc.email
+                    ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#111D32]'
+                }`}
+              >
+                {acc.role}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <p className="mt-6 text-center text-sm text-slate-600 dark:text-slate-400">
         Don&apos;t have an account?{' '}

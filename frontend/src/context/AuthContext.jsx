@@ -54,10 +54,10 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const register = async ({ fullName, email, password, role = 'Analyst' }) => {
+  const register = async ({ fullName, email, password, companyName = '', role = 'Analyst' }) => {
     setLoading(true);
     try {
-      const response = await authService.register({ fullName, email, password, role });
+      const response = await authService.register({ fullName, email, password, companyName, role });
       persistSession(response.user, response.accessToken, true, response.companyId || null);
       return response.user;
     } finally {

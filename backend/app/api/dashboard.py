@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
 from app.database.repositories import DataRepository
 from app.dependencies import (
@@ -53,6 +54,70 @@ def get_authenticated_profile(
             "memberships": enriched,
             "active_company_id": active["company_id"] if active else None,
             "active_role": active["role"] if active else None,
+        }
+    )
+
+
+class BootstrapOrgRequest(BaseModel):
+    company_name: str = Field(default="Garment Connect Factory", min_length=2, max_length=150)
+    country: str = Field(default="India", min_length=2, max_length=100)
+    base_currency: str = Field(default="USD", min_length=3, max_length=10)
+
+
+@router.post("/auth/bootstrap-org", response_model=APIResponse[dict[str, Any]], status_code=201)
+def bootstrap_organisation(
+    payload: BootstrapOrgRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[dict[str, Any]]:
+    """Create an initial organisation and owner membership for a newly authenticated user."""
+    existing = repo.list_user_memberships(user.user_id)
+    if existing:
+        cid = str(existing[0]["company_id"])
+        comp = repo.get_company(cid)
+        return APIResponse(
+            data={
+                "company_id": cid,
+                "company_name": comp.get("name") if comp else cid,
+                "role": existing[0].get("role"),
+                "created": False,
+            }
+        )
+
+    import uuid
+
+    company_id = str(uuid.uuid4())
+    company = repo.upsert_company(
+        {
+            "id": company_id,
+            "name": payload.company_name.strip(),
+            "industry_sector": "garment_textile",
+            "country": payload.country.strip(),
+            "base_currency": payload.base_currency.strip().upper(),
+        }
+    )
+    repo.add_company_member(
+        {
+            "company_id": company_id,
+            "user_id": user.user_id,
+            "email": user.email,
+            "role": "owner",
+            "is_active": True,
+        }
+    )
+    repo.log_audit(
+        user_id=user.user_id,
+        company_id=company_id,
+        action="organisation_bootstrapped",
+        resource_type="companies",
+        resource_id=company_id,
+    )
+    return APIResponse(
+        data={
+            "company_id": company_id,
+            "company_name": company.get("name", payload.company_name),
+            "role": "owner",
+            "created": True,
         }
     )
 

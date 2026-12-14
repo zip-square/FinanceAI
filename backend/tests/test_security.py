@@ -150,3 +150,28 @@ def test_auth_me_returns_verified_memberships(
     assert data["active_company_id"] == COMPANY_A_ID
     assert data["active_role"] == "admin"
     assert len(data["memberships"]) == 1
+
+
+def test_bootstrap_org_for_new_authenticated_user(client: TestClient) -> None:
+    new_user_id = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+    token = make_hs256_token(new_user_id, email="founder@newmill.test")
+    resp = client.post(
+        "/api/v1/auth/bootstrap-org",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"company_name": "Tiruppur Knitwear Mill", "country": "India", "base_currency": "USD"},
+    )
+    assert resp.status_code == 201
+    data = resp.json()["data"]
+    assert data["created"] is True
+    assert data["role"] == "owner"
+    assert data["company_name"] == "Tiruppur Knitwear Mill"
+
+    # Subsequent call is idempotent and returns existing org
+    resp2 = client.post(
+        "/api/v1/auth/bootstrap-org",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"company_name": "Another Name"},
+    )
+    assert resp2.status_code == 201
+    assert resp2.json()["data"]["created"] is False
+    assert resp2.json()["data"]["company_id"] == data["company_id"]

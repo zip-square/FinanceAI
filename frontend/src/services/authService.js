@@ -33,17 +33,58 @@ function requireSupabaseConfig() {
   }
 }
 
-async function resolveBackendProfile(accessToken, supaUser) {
+function extractSupabaseError(err) {
+  const data = err?.response?.data;
+  const raw =
+    data?.error_description ||
+    data?.msg ||
+    data?.message ||
+    data?.error ||
+    err?.message ||
+    'Authentication request failed.';
+
+  if (String(raw).toLowerCase().includes('invalid login credentials')) {
+    return 'Invalid email or password. If you have not registered this user in Supabase yet, click "Create an account" below.';
+  }
+  if (String(raw).toLowerCase().includes('email not confirmed')) {
+    return 'Please confirm your email address from the Supabase verification email before signing in.';
+  }
+  return raw;
+}
+
+async function resolveBackendProfile(accessToken, supaUser, companyName = null) {
   try {
     const resp = await apiClient.get('/auth/me', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const profile = resp?.data || {};
+    if (profile.active_company_id) {
+      return {
+        companyId: profile.active_company_id,
+        memberships: profile.memberships || [],
+        role: toDisplayRole(profile.active_role),
+        backendRole: profile.active_role || 'viewer',
+      };
+    }
+
+    // Bootstrap an initial organisation for a newly registered Supabase user
+    const orgName =
+      companyName ||
+      supaUser?.user_metadata?.company_name ||
+      `${supaUser?.user_metadata?.full_name || 'Garment Connect'} Factory`;
+    const bootResp = await apiClient.post(
+      '/auth/bootstrap-org',
+      { company_name: orgName, country: 'India', base_currency: 'USD' },
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const boot = bootResp?.data || {};
     return {
-      companyId: profile.active_company_id || null,
-      memberships: profile.memberships || [],
-      role: toDisplayRole(profile.active_role),
-      backendRole: profile.active_role || 'viewer',
+      companyId: boot.company_id || null,
+      memberships: boot.company_id
+        ? [{ company_id: boot.company_id, company_name: boot.company_name, role: boot.role }]
+        : [],
+      role: toDisplayRole(boot.role || 'owner'),
+      backendRole: boot.role || 'owner',
     };
   } catch {
     return {
@@ -59,37 +100,41 @@ export const authService = {
   async login({ email, password }) {
     if (!USE_MOCK_API) {
       requireSupabaseConfig();
-      const { data } = await axios.post(
-        `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
-        { email: email.trim(), password },
-        {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-      const accessToken = data.access_token;
-      const supaUser = data.user || {};
-      const profile = await resolveBackendProfile(accessToken, supaUser);
+      try {
+        const { data } = await axios.post(
+          `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
+          { email: email.trim(), password },
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+        const accessToken = data.access_token;
+        const supaUser = data.user || {};
+        const profile = await resolveBackendProfile(accessToken, supaUser);
 
-      return {
-        accessToken,
-        companyId: profile.companyId,
-        memberships: profile.memberships,
-        user: {
-          id: supaUser.id,
-          name:
-            supaUser.user_metadata?.full_name ||
-            supaUser.email?.split('@')[0] ||
-            'Garment Connect User',
-          email: supaUser.email || email,
-          role: profile.role,
-          backendRole: profile.backendRole,
+        return {
+          accessToken,
           companyId: profile.companyId,
-          status: 'Active',
-        },
-      };
+          memberships: profile.memberships,
+          user: {
+            id: supaUser.id,
+            name:
+              supaUser.user_metadata?.full_name ||
+              supaUser.email?.split('@')[0] ||
+              'Garment Connect User',
+            email: supaUser.email || email,
+            role: profile.role,
+            backendRole: profile.backendRole,
+            companyId: profile.companyId,
+            status: 'Active',
+          },
+        };
+      } catch (err) {
+        throw new Error(extractSupabaseError(err));
+      }
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -116,42 +161,50 @@ export const authService = {
     });
   },
 
-  async register({ fullName, email, password, role = 'Analyst' }) {
+  async register({ fullName, email, password, companyName = '', role = 'Analyst' }) {
     if (!USE_MOCK_API) {
       requireSupabaseConfig();
-      const { data } = await axios.post(
-        `${SUPABASE_URL}/auth/v1/signup`,
-        {
-          email: email.trim(),
-          password,
-          data: { full_name: fullName.trim() },
-        },
-        {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            'Content-Type': 'application/json',
+      try {
+        const { data } = await axios.post(
+          `${SUPABASE_URL}/auth/v1/signup`,
+          {
+            email: email.trim(),
+            password,
+            data: {
+              full_name: fullName.trim(),
+              company_name: companyName.trim() || undefined,
+            },
           },
-        }
-      );
-      const accessToken = data.access_token || data.session?.access_token || '';
-      const supaUser = data.user || {};
-      if (!accessToken) {
-        throw new Error(
-          'Registration succeeded. Please verify your email address via Supabase before signing in.'
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+          }
         );
+        const accessToken = data.access_token || data.session?.access_token || '';
+        const supaUser = data.user || {};
+        if (!accessToken) {
+          throw new Error(
+            'Account created! Please check your email inbox to confirm your Supabase account, then sign in.'
+          );
+        }
+        const profile = await resolveBackendProfile(accessToken, supaUser, companyName.trim());
+        return {
+          accessToken,
+          companyId: profile.companyId,
+          user: {
+            id: supaUser.id,
+            name: fullName.trim(),
+            email: supaUser.email || email,
+            role: profile.role,
+            companyId: profile.companyId,
+            status: 'Active',
+          },
+        };
+      } catch (err) {
+        throw new Error(extractSupabaseError(err));
       }
-      const profile = await resolveBackendProfile(accessToken, supaUser);
-      return {
-        accessToken,
-        companyId: profile.companyId,
-        user: {
-          id: supaUser.id,
-          name: fullName.trim(),
-          email: supaUser.email || email,
-          role: profile.role,
-          status: 'Active',
-        },
-      };
     }
 
     const newUser = {
@@ -178,19 +231,23 @@ export const authService = {
   async requestPasswordReset(email) {
     if (!USE_MOCK_API) {
       requireSupabaseConfig();
-      await axios.post(
-        `${SUPABASE_URL}/auth/v1/recover`,
-        { email: email.trim() },
-        {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-      return {
-        message: `Password reset instructions sent to ${email}.`,
-      };
+      try {
+        await axios.post(
+          `${SUPABASE_URL}/auth/v1/recover`,
+          { email: email.trim() },
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+        return {
+          message: `Password reset instructions sent to ${email}.`,
+        };
+      } catch (err) {
+        throw new Error(extractSupabaseError(err));
+      }
     }
     return mockDelay({
       message: `Password reset instructions simulated for ${email}.`,
@@ -200,18 +257,22 @@ export const authService = {
   async resetPassword({ token, newPassword }) {
     if (!USE_MOCK_API) {
       requireSupabaseConfig();
-      await axios.put(
-        `${SUPABASE_URL}/auth/v1/user`,
-        { password: newPassword },
-        {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-      return { message: 'Password updated successfully.' };
+      try {
+        await axios.put(
+          `${SUPABASE_URL}/auth/v1/user`,
+          { password: newPassword },
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+        return { message: 'Password updated successfully.' };
+      } catch (err) {
+        throw new Error(extractSupabaseError(err));
+      }
     }
     return mockDelay({
       message: 'Password updated in demonstration mode.',

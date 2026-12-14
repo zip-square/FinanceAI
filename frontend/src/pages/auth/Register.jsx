@@ -3,12 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import AuthLayout from '../../components/layout/AuthLayout';
 import { useAuth } from '../../context/AuthContext';
+import { USE_MOCK_API } from '../../services/apiClient';
 
 export default function Register() {
   const navigate = useNavigate();
   const { register, loading } = useAuth();
 
   const [fullName, setFullName] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -46,8 +48,12 @@ export default function Register() {
     if (!validate()) return;
 
     try {
-      await register({ fullName, email, password });
-      setSuccessMsg('Demonstration account created! Redirecting to dashboard...');
+      await register({ fullName, email, password, companyName });
+      setSuccessMsg(
+        USE_MOCK_API
+          ? 'Demonstration account created! Redirecting to dashboard...'
+          : 'Account created! Redirecting to dashboard...'
+      );
       setTimeout(() => navigate('/dashboard', { replace: true }), 500);
     } catch (err) {
       setServerError(err.message || 'Registration failed.');
@@ -57,7 +63,11 @@ export default function Register() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Register for frontend demonstration access to FinTechPulse."
+      subtitle={
+        USE_MOCK_API
+          ? 'Register for frontend demonstration access to FinTechPulse.'
+          : 'Create a Garment Connect account backed by Supabase Auth.'
+      }
     >
       {serverError && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-3.5 py-2.5 text-sm text-[#DC4545]">
@@ -88,6 +98,22 @@ export default function Register() {
           />
           {errors.fullName && <p className="mt-1 text-xs text-[#DC4545]">{errors.fullName}</p>}
         </div>
+
+        {!USE_MOCK_API && (
+          <div>
+            <label htmlFor="companyName" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+              Factory / Organisation Name
+            </label>
+            <input
+              id="companyName"
+              type="text"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="LoomCraft Textiles Pvt Ltd"
+              className="enterprise-input"
+            />
+          </div>
+        )}
 
         <div>
           <label htmlFor="reg-email" className="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
