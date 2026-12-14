@@ -1,0 +1,10 @@
+transaction_id,origin_country,destination_country,currency,amount,exchange_rate,transaction_date,status,category
+SYNTH-CB-001,India,Bangladesh,USD,14200.00,1.0,2026-10-06,completed,fabric_procurement
+SYNTH-CB-002,India,Vietnam,USD,11250.00,1.0,2026-10-07,completed,trim_accessories
+SYNTH-CB-003,India,Germany,EUR,6100.00,1.08,2026-10-08,completed,dye_chemicals
+SYNTH-CB-004,India,Bangladesh,USD,19800.00,1.0,2026-10-13,delayed,fabric_procurement
+SYNTH-CB-005,India,Sri Lanka,USD,7400.00,1.0,2026-10-14,completed,packaging
+SYNTH-CB-006,India,Vietnam,USD,15600.00,1.0,2026-10-15,completed,trim_accessories
+SYNTH-CB-007,India,Bangladesh,USD,28400.00,1.0,2026-10-20,completed,fabric_procurement
+SYNTH-CB-008,India,Vietnam,USD,94000.00,1.0,2026-10-21,completed,machinery_upgrade
+SYNTH-CB-009,India,Germany,EUR,8200.00,1.09,2026-10-22,completed,dye_chemicals

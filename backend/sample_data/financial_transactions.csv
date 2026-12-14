@@ -1,0 +1,13 @@
+transaction_id,transaction_date,transaction_type,amount,currency,exchange_rate,country,supplier,buyer,category,payment_status,expected_date,actual_settlement_date
+SYNTH-FIN-001,2026-10-05,incoming,48500.00,USD,1.0,United States,,NorthStar Apparel Retail,export_invoice,completed,2026-10-05,2026-10-05
+SYNTH-FIN-002,2026-10-06,outgoing,14200.00,USD,1.0,Bangladesh,Dhaka Cotton Mills (Synthetic),NorthStar Apparel Retail,fabric_procurement,completed,2026-10-06,2026-10-06
+SYNTH-FIN-003,2026-10-07,outgoing,9800.00,USD,1.0,India,Coimbatore Yarn Co (Synthetic),,yarn_supply,delayed,2026-10-04,2026-10-09
+SYNTH-FIN-004,2026-10-08,outgoing,6100.00,EUR,1.08,Germany,Bavaria DyeChem GmbH (Synthetic),,dye_chemicals,completed,2026-10-08,2026-10-08
+SYNTH-FIN-005,2026-10-12,incoming,52000.00,USD,1.0,United Kingdom,,Thames Fashion Group (Synthetic),export_invoice,completed,2026-10-12,2026-10-12
+SYNTH-FIN-006,2026-10-13,outgoing,18400.00,USD,1.0,India,Coimbatore Yarn Co (Synthetic),,yarn_supply,delayed,2026-10-10,2026-10-15
+SYNTH-FIN-007,2026-10-14,outgoing,11250.00,USD,1.0,Vietnam,Saigon Stitch Logistics (Synthetic),,trim_accessories,completed,2026-10-14,2026-10-14
+SYNTH-FIN-008,2026-10-15,outgoing,8900.00,USD,1.0,Bangladesh,Dhaka Cotton Mills (Synthetic),,fabric_procurement,delayed,2026-10-12,2026-10-16
+SYNTH-FIN-009,2026-10-19,incoming,61500.00,USD,1.0,Germany,,Berlin Urban Wear (Synthetic),export_invoice,completed,2026-10-19,2026-10-19
+SYNTH-FIN-010,2026-10-20,outgoing,167500.00,USD,1.0,Vietnam,Saigon Stitch Logistics (Synthetic),,machinery_upgrade,completed,2026-10-20,2026-10-20
+SYNTH-FIN-011,2026-10-21,outgoing,15600.00,USD,1.0,India,Coimbatore Yarn Co (Synthetic),,yarn_supply,delayed,2026-10-18,2026-10-23
+SYNTH-FIN-012,2026-10-22,outgoing,7400.00,USD,1.0,Sri Lanka,Colombo Trim Works (Synthetic),,packaging,completed,2026-10-22,2026-10-22

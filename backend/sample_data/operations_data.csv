@@ -1,0 +1,6 @@
+order_id,production_start,expected_completion,actual_completion,department,status,hygiene_score,worker_satisfaction_score
+SYNTH-ORD-101,2026-10-20T08:00:00Z,2026-10-21T06:00:00Z,2026-10-21T04:30:00Z,Cutting,completed,94,4.4
+SYNTH-ORD-102,2026-10-20T09:00:00Z,2026-10-21T09:00:00Z,2026-10-21T14:00:00Z,Stitching,delayed,88,3.2
+SYNTH-ORD-103,2026-10-21T07:30:00Z,2026-10-22T05:30:00Z,2026-10-22T03:00:00Z,Finishing,completed,92,4.1
+SYNTH-ORD-104,2026-10-21T10:00:00Z,2026-10-22T10:00:00Z,2026-10-22T16:30:00Z,Stitching,delayed,71,2.7
+SYNTH-ORD-105,2026-10-22T08:00:00Z,2026-10-23T06:00:00Z,2026-10-23T05:00:00Z,Packaging,completed,96,4.5
