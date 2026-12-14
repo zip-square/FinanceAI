@@ -138,3 +138,15 @@ def test_cross_organisation_isolation_enforced(
         ).status_code
         == 403
     )
+
+
+def test_auth_me_returns_verified_memberships(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    resp = client.get("/api/v1/auth/me", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["user_id"] == USER_ADMIN_ID
+    assert data["active_company_id"] == COMPANY_A_ID
+    assert data["active_role"] == "admin"
+    assert len(data["memberships"]) == 1

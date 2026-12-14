@@ -3,18 +3,58 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends
 
 from app.database.repositories import DataRepository
-from app.dependencies import get_operations_service, get_repository, require_permission
+from app.dependencies import (
+    get_current_user,
+    get_operations_service,
+    get_repository,
+    require_permission,
+)
 from app.schemas.common import APIResponse, DashboardResponse
+from app.security.authentication import AuthenticatedUser
 from app.security.authorization import AuthorizedContext
 from app.security.permissions import Permission
 from app.services.operations_service import OperationsService
 from app.utils.calculations import calculate_cross_border_analysis, calculate_financial_metrics
 
 router = APIRouter(tags=["Dashboard"])
+
+
+@router.get("/auth/me", response_model=APIResponse[dict[str, Any]])
+def get_authenticated_profile(
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[dict[str, Any]]:
+    """Return the verified user identity and database-backed organisation memberships."""
+    memberships = repo.list_user_memberships(
+        user.user_id,
+        access_token=user.access_token or None,
+    )
+    enriched: list[dict[str, Any]] = []
+    for m in memberships:
+        cid = str(m["company_id"])
+        comp = repo.get_company(cid, access_token=user.access_token or None)
+        enriched.append(
+            {
+                "company_id": cid,
+                "company_name": comp.get("name") if comp else cid,
+                "role": m.get("role"),
+            }
+        )
+    active = enriched[0] if enriched else None
+    return APIResponse(
+        data={
+            "user_id": user.user_id,
+            "email": user.email,
+            "memberships": enriched,
+            "active_company_id": active["company_id"] if active else None,
+            "active_role": active["role"] if active else None,
+        }
+    )
 
 
 @router.get("/dashboard", response_model=APIResponse[DashboardResponse])
