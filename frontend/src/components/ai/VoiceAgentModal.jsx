@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Volume2,
   VolumeX,
@@ -10,37 +11,53 @@ import {
   ChevronUp,
   Send,
   AlertCircle,
+  Languages,
 } from 'lucide-react';
 import AIFaceAvatar from './AIFaceAvatar';
 import { garmentConnectService } from '../../services/garmentConnectService';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const INTELLIGENCE_MODES = [
   {
     id: 'market_intelligence',
-    label: 'Market Intelligence',
+    labelKey: 'marketIntelligence',
     icon: Globe2,
     autoPrompt:
       'Give me a concise live Market Intelligence briefing combining current tech stock market news and my invested stocks.',
   },
   {
     id: 'stock_analysis',
-    label: 'Stock Analysis',
+    labelKey: 'stockAnalysis',
     icon: TrendingUp,
     autoPrompt:
       'Analyze my invested stocks with live market quotes, P&L performance, and risks.',
   },
   {
     id: 'news_intelligence',
-    label: 'News Intelligence',
+    labelKey: 'newsIntelligence',
     icon: Newspaper,
     autoPrompt:
       'Summarize today’s top real-time technology and stock market news headlines and tickers to watch.',
   },
 ];
 
+function selectBestVoice(speechLocale) {
+  if (typeof window === 'undefined' || !window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if (voices.length === 0) return null;
+  const langPrefix = speechLocale.split('-')[0].toLowerCase();
+  const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
+  const preferred =
+    matching.find((v) => /natural|google|daniel|ryan|aria|guy|neural/i.test(v.name)) ||
+    matching[0];
+  return preferred || voices[0];
+}
+
 export default function VoiceAgentModal({ open, onClose }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
+  const { language, speechLocale, languages, setLanguage, t } = useLanguage();
 
   const [activeMode, setActiveMode] = useState('market_intelligence');
   const [phase, setPhase] = useState('idle'); // idle | listening | thinking | speaking
@@ -50,7 +67,7 @@ export default function VoiceAgentModal({ open, onClose }) {
   const [liveTranscript, setLiveTranscript] = useState('');
   const [lastHeard, setLastHeard] = useState('');
   const [spokenCaption, setSpokenCaption] = useState(
-    'Connecting to Gemini & fetching live market intelligence...'
+    'JARVIS online. Connecting to Gemini & live market feeds...'
   );
   const [latestDetail, setLatestDetail] = useState(null);
   const [inputText, setInputText] = useState('');
@@ -60,6 +77,8 @@ export default function VoiceAgentModal({ open, onClose }) {
   const recognitionRef = useRef(null);
   const openRef = useRef(open);
   const phaseRef = useRef(phase);
+  const pendingSpeechRef = useRef(null);
+  const historyRef = useRef([]);
 
   useEffect(() => {
     openRef.current = open;
@@ -86,6 +105,7 @@ export default function VoiceAgentModal({ open, onClose }) {
   }, []);
 
   const stopSpeaking = useCallback(() => {
+    pendingSpeechRef.current = null;
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -116,29 +136,80 @@ export default function VoiceAgentModal({ open, onClose }) {
       }
       stopListening();
       window.speechSynthesis.cancel();
+
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.03;
-      utterance.pitch = 1.05;
-      utterance.onstart = () => setPhase('speaking');
+      utterance.lang = speechLocale;
+      const chosenVoice = selectBestVoice(speechLocale);
+      if (chosenVoice) utterance.voice = chosenVoice;
+      utterance.rate = 1.02;
+      utterance.pitch = 0.96;
+
+      let started = false;
+      utterance.onstart = () => {
+        started = true;
+        pendingSpeechRef.current = null;
+        setPhase('speaking');
+      };
       utterance.onend = () => {
+        pendingSpeechRef.current = null;
         setPhase('idle');
         if (openRef.current) startAutoListeningRef.current();
       };
       utterance.onerror = () => {
+        // Queue for first user gesture if browser blocked autoplay before interaction
+        if (!started) {
+          pendingSpeechRef.current = text;
+        }
         setPhase('idle');
         if (openRef.current) startAutoListeningRef.current();
       };
+
       setPhase('speaking');
       window.speechSynthesis.speak(utterance);
+
+      // Fallback unlock check if browser silently paused autoplay speech
+      setTimeout(() => {
+        if (!started && openRef.current && phaseRef.current === 'speaking') {
+          pendingSpeechRef.current = text;
+          setPhase('idle');
+          startAutoListeningRef.current();
+        }
+      }, 900);
     },
-    [stopListening, voiceEnabled]
+    [speechLocale, stopListening, voiceEnabled]
   );
 
+  // Unlock queued JARVIS speech on first pointer/key gesture if browser blocked autoplay
+  useEffect(() => {
+    const unlock = () => {
+      if (pendingSpeechRef.current && openRef.current && voiceEnabled) {
+        const queued = pendingSpeechRef.current;
+        pendingSpeechRef.current = null;
+        speakText(queued);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [speakText, voiceEnabled]);
+
   const askGemini = useCallback(
-    async (queryText, modeOverride) => {
+    async (queryText, modeOverride, langOverride) => {
       const trimmed = (queryText || '').trim();
       if (!trimmed) return;
       const targetMode = modeOverride || activeMode;
+      const targetLang = langOverride || language;
+
+      // Immediate voice interrupt command
+      if (/^(stop|silence|quiet|mute)$/i.test(trimmed)) {
+        stopSpeaking();
+        setPhase('idle');
+        setSpokenCaption('Standing by, sir. Ask anytime.');
+        return;
+      }
 
       stopListening();
       stopSpeaking();
@@ -151,14 +222,26 @@ export default function VoiceAgentModal({ open, onClose }) {
         const res = await garmentConnectService.voiceAgentChat({
           message: trimmed,
           mode: targetMode,
-          conversation_history: [],
+          language: targetLang,
+          conversation_history: historyRef.current.slice(-6),
           holdings: readSavedHoldings(),
           include_company_context: true,
         });
 
+        historyRef.current = [
+          ...historyRef.current.slice(-6),
+          { role: 'user', text: trimmed },
+          { role: 'assistant', text: res.spoken_summary || res.detailed_response },
+        ];
+
         setEmotion(res.emotion_state || 'informative');
         setLatestDetail(res);
         setSpokenCaption(res.spoken_summary || res.detailed_response);
+
+        if (res.navigation_target && res.navigation_target !== 'none') {
+          navigate(res.navigation_target);
+        }
+
         speakText(res.spoken_summary || res.detailed_response);
       } catch (err) {
         setPhase('idle');
@@ -170,7 +253,7 @@ export default function VoiceAgentModal({ open, onClose }) {
         if (openRef.current) startAutoListeningRef.current();
       }
     },
-    [activeMode, speakText, stopListening, stopSpeaking]
+    [activeMode, language, navigate, speakText, stopListening, stopSpeaking]
   );
 
   const startAutoListening = useCallback(() => {
@@ -181,9 +264,9 @@ export default function VoiceAgentModal({ open, onClose }) {
     try {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       const rec = new SpeechRec();
-      rec.lang = 'en-US';
+      rec.lang = speechLocale;
       rec.interimResults = true;
-      rec.continuous = false;
+      rec.continuous = true;
 
       rec.onstart = () => {
         if (openRef.current) setPhase('listening');
@@ -202,7 +285,7 @@ export default function VoiceAgentModal({ open, onClose }) {
         }
         if (interim) setLiveTranscript(interim);
         if (finalText.trim()) {
-          recognitionRef.current = null;
+          stopListening();
           askGemini(finalText.trim(), activeMode);
         }
       };
@@ -211,7 +294,7 @@ export default function VoiceAgentModal({ open, onClose }) {
         recognitionRef.current = null;
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setErrorMsg(
-            'Microphone access is blocked by browser permissions. Allow mic in browser settings or type below.'
+            'Microphone permission blocked by browser. Allow mic access in address bar or type below.'
           );
           setPhase('idle');
           return;
@@ -227,7 +310,7 @@ export default function VoiceAgentModal({ open, onClose }) {
             if (openRef.current && phaseRef.current === 'idle') {
               startAutoListeningRef.current();
             }
-          }, 300);
+          }, 250);
         }
       };
 
@@ -236,13 +319,12 @@ export default function VoiceAgentModal({ open, onClose }) {
     } catch {
       recognitionRef.current = null;
     }
-  }, [activeMode, askGemini, speechSupported]);
+  }, [activeMode, askGemini, speechLocale, speechSupported, stopListening]);
 
   useEffect(() => {
     startAutoListeningRef.current = startAutoListening;
   }, [startAutoListening]);
 
-  // Automatically answer immediately when the 3D AI pop-up opens
   useEffect(() => {
     if (!open) {
       stopListening();
@@ -254,13 +336,14 @@ export default function VoiceAgentModal({ open, onClose }) {
     if (!autoLoadedRef.current) {
       autoLoadedRef.current = true;
       askGemini(
-        `Hello ARIA, I am ${user?.name || 'logged in'}. Give me an instant live Market Intelligence summary of my invested stocks and today's top technology stock news.`,
-        'market_intelligence'
+        `Greetings JARVIS. I am ${user?.name || 'Admin'}. Deliver an instant Market Intelligence status briefing on my invested stocks and today's top technology stock news in ${language}.`,
+        'market_intelligence',
+        language
       );
     } else {
       startAutoListening();
     }
-  }, [open, askGemini, startAutoListening, stopListening, stopSpeaking, user?.name]);
+  }, [open, askGemini, language, startAutoListening, stopListening, stopSpeaking, user?.name]);
 
   useEffect(() => {
     return () => {
@@ -271,7 +354,17 @@ export default function VoiceAgentModal({ open, onClose }) {
 
   const handleModeClick = (modeObj) => {
     setActiveMode(modeObj.id);
-    askGemini(modeObj.autoPrompt, modeObj.id);
+    askGemini(modeObj.autoPrompt, modeObj.id, language);
+  };
+
+  const handleLanguageChange = (newLang) => {
+    setLanguage(newLang);
+    stopListening();
+    askGemini(
+      `Switch to ${newLang} and give me a quick ${activeMode.replace('_', ' ')} update.`,
+      activeMode,
+      newLang
+    );
   };
 
   const handleTextSubmit = (e) => {
@@ -279,22 +372,38 @@ export default function VoiceAgentModal({ open, onClose }) {
     if (!inputText.trim() || phase === 'thinking') return;
     const text = inputText.trim();
     setInputText('');
-    askGemini(text, activeMode);
+    askGemini(text, activeMode, language);
   };
 
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4">
-      <div className="relative w-full max-w-xl rounded-3xl border border-cyan-500/30 bg-gradient-to-b from-[#0F172A] via-[#0B1220] to-[#060B16] text-white shadow-2xl shadow-cyan-500/15 overflow-hidden">
-        {/* Top Minimal Controls */}
-        <div className="flex items-center justify-between px-5 pt-4">
+      <div className="relative w-full max-w-xl rounded-3xl border border-cyan-500/35 bg-gradient-to-b from-[#0F172A] via-[#0B1220] to-[#060B16] text-white shadow-2xl shadow-cyan-500/20 overflow-hidden">
+        {/* Top Controls */}
+        <div className="flex items-center justify-between px-5 pt-4 gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 px-3 py-1 text-[11px] font-semibold text-cyan-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            ARIA Hands-Free Voice AI
+            {t('jarvisTitle')}
           </span>
 
           <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/90 px-2.5 py-1">
+              <Languages className="h-3.5 w-3.5 text-cyan-400" />
+              <select
+                value={language}
+                onChange={(e) => handleLanguageChange(e.target.value)}
+                aria-label="JARVIS Language"
+                className="bg-transparent text-[11px] font-semibold text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {languages.map((l) => (
+                  <option key={l.code} value={l.code} className="bg-[#0F172A]">
+                    {l.native}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={() => {
@@ -317,7 +426,7 @@ export default function VoiceAgentModal({ open, onClose }) {
                 onClose();
               }}
               className="rounded-full p-2 text-slate-300 hover:bg-slate-800/80 transition-colors"
-              aria-label="Close ARIA"
+              aria-label="Close JARVIS"
             >
               <X className="h-4 w-4" />
             </button>
@@ -336,7 +445,7 @@ export default function VoiceAgentModal({ open, onClose }) {
           )}
 
           {/* Spoken Response Caption */}
-          <div className="mt-3 w-full rounded-2xl bg-slate-900/80 border border-slate-800 px-4 py-3 text-sm text-slate-100 leading-relaxed">
+          <div className="mt-3 w-full rounded-2xl bg-slate-900/85 border border-slate-800 px-4 py-3 text-sm text-slate-100 leading-relaxed">
             {spokenCaption}
           </div>
 
@@ -347,7 +456,7 @@ export default function VoiceAgentModal({ open, onClose }) {
             </div>
           )}
 
-          {/* 3 Major Modes */}
+          {/* 3 Major Intelligence Modes */}
           <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
             {INTELLIGENCE_MODES.map((m) => {
               const Icon = m.icon;
@@ -365,7 +474,7 @@ export default function VoiceAgentModal({ open, onClose }) {
                   } disabled:opacity-50`}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {m.label}
+                  {t(m.labelKey)}
                 </button>
               );
             })}
@@ -409,7 +518,7 @@ export default function VoiceAgentModal({ open, onClose }) {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Speak anytime — or type a question here..."
+              placeholder={`Speak anytime in ${language} — or type here...`}
               className="flex-1 rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
             />
             <button

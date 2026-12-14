@@ -28,6 +28,7 @@ class Permission(str, Enum):
     INTELLIGENCE_READ = "intelligence:read"
     INTELLIGENCE_WRITE = "intelligence:write"
     AUDIT_READ = "audit:read"
+    ADMIN_USERS = "admin:users"
 
 
 ROLE_PERMISSIONS: dict[Role, set[Permission]] = {

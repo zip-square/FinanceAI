@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
+import uuid
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ from app.security.authorization import AuthorizedContext
 from app.security.permissions import Permission
 from app.services.operations_service import OperationsService
 from app.utils.calculations import calculate_cross_border_analysis, calculate_financial_metrics
+from app.utils.error_handlers import AppError, NotFoundError
 
 router = APIRouter(tags=["Dashboard"])
 
@@ -183,31 +185,155 @@ def get_dashboard(
     return APIResponse(data=payload)
 
 
+def _format_member_row(r: dict[str, Any]) -> dict[str, Any]:
+    email = str(r.get("email") or f"{r.get('user_id')}@member.local")
+    role_raw = str(r.get("role") or "viewer").lower()
+    display_role = "Admin" if role_raw in {"owner", "admin"} else role_raw.title()
+    return {
+        "id": str(r.get("id") or r.get("user_id")),
+        "user_id": str(r.get("user_id")),
+        "name": (email.split("@")[0]).replace(".", " ").title(),
+        "email": email,
+        "role": display_role,
+        "backend_role": role_raw,
+        "department": "Garment Operations & Finance",
+        "status": "Active" if r.get("is_active", True) else "Inactive",
+        "joinedDate": str(r.get("created_at") or "")[:10] or "—",
+        "lastActive": "Verified Member",
+    }
+
+
+def _to_backend_role(role_str: str) -> str:
+    norm = role_str.strip().lower()
+    if norm in {"owner", "admin", "manager", "analyst", "viewer", "worker"}:
+        return norm
+    return "viewer"
+
+
+class AdminMemberCreateRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    role: str = Field(default="Analyst", max_length=40)
+    status: Literal["Active", "Inactive"] = "Active"
+
+
+class AdminMemberUpdateRequest(BaseModel):
+    role: str | None = Field(default=None, max_length=40)
+    status: Literal["Active", "Inactive"] | None = None
+    email: str | None = Field(default=None, max_length=200)
+
+
 @router.get("/users", response_model=APIResponse[list[dict[str, Any]]])
 def list_organisation_users(
-    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AUDIT_READ)),
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.ADMIN_USERS)),
     repo: DataRepository = Depends(get_repository),
 ) -> APIResponse[list[dict[str, Any]]]:
-    """List verified members belonging to the active organisation."""
-    from app.database.models import Tables
-
-    rows = repo._select_rows(
-        Tables.COMPANY_MEMBERS,
-        filters={"company_id": auth_ctx.company_id},
+    """Admin-only: list all members in the active organisation."""
+    rows = repo.list_company_members(
+        auth_ctx.company_id,
         access_token=auth_ctx.user.access_token or None,
     )
-    formatted = [
+    return APIResponse(data=[_format_member_row(r) for r in rows])
+
+
+@router.post("/users", response_model=APIResponse[dict[str, Any]], status_code=201)
+def add_organisation_user(
+    payload: AdminMemberCreateRequest,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.ADMIN_USERS)),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[dict[str, Any]]:
+    """Admin-only: add a member and assign their role in the active organisation."""
+    backend_role = _to_backend_role(payload.role)
+    created = repo.add_company_member(
         {
-            "id": str(r.get("id") or r.get("user_id")),
-            "user_id": str(r.get("user_id")),
-            "name": (str(r.get("email") or "Team Member").split("@")[0]).replace(".", " ").title(),
-            "email": r.get("email") or f"{r.get('user_id')}@member.local",
-            "role": str(r.get("role") or "viewer").title(),
-            "department": "Garment Operations & Finance",
-            "status": "Active" if r.get("is_active", True) else "Inactive",
-            "joinedDate": str(r.get("created_at") or "")[:10] or "—",
-            "lastActive": "Verified Member",
+            "company_id": auth_ctx.company_id,
+            "user_id": str(uuid.uuid4()),
+            "email": payload.email.strip().lower(),
+            "role": backend_role,
+            "is_active": payload.status == "Active",
         }
-        for r in rows
-    ]
+    )
+    repo.log_audit(
+        user_id=auth_ctx.user.user_id,
+        company_id=auth_ctx.company_id,
+        action="admin_member_added",
+        resource_type="company_members",
+        resource_id=str(created.get("id")),
+        details={"email": payload.email, "role": backend_role},
+    )
+    formatted = _format_member_row(created)
+    if payload.name:
+        formatted["name"] = payload.name.strip()
     return APIResponse(data=formatted)
+
+
+@router.put("/users/{member_id}", response_model=APIResponse[dict[str, Any]])
+def update_organisation_user(
+    member_id: str,
+    payload: AdminMemberUpdateRequest,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.ADMIN_USERS)),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[dict[str, Any]]:
+    """Admin-only: update a member's role or active status."""
+    existing = repo.list_company_members(auth_ctx.company_id)
+    target = next(
+        (m for m in existing if str(m.get("id")) == member_id or str(m.get("user_id")) == member_id),
+        None,
+    )
+    if not target:
+        raise NotFoundError("Organisation member not found.")
+
+    if str(target.get("user_id")) == auth_ctx.user.user_id and payload.role is not None:
+        if _to_backend_role(payload.role) not in {"owner", "admin"}:
+            raise AppError("Admins cannot demote their own admin role.", status_code=400)
+
+    updates: dict[str, Any] = {}
+    if payload.role is not None:
+        updates["role"] = _to_backend_role(payload.role)
+    if payload.status is not None:
+        updates["is_active"] = payload.status == "Active"
+    if payload.email is not None:
+        updates["email"] = payload.email.strip().lower()
+
+    updated = repo.update_company_member(auth_ctx.company_id, member_id, updates)
+    if not updated:
+        raise NotFoundError("Organisation member not found.")
+    repo.log_audit(
+        user_id=auth_ctx.user.user_id,
+        company_id=auth_ctx.company_id,
+        action="admin_member_updated",
+        resource_type="company_members",
+        resource_id=member_id,
+        details=updates,
+    )
+    return APIResponse(data=_format_member_row(updated))
+
+
+@router.delete("/users/{member_id}", response_model=APIResponse[dict[str, Any]])
+def remove_organisation_user(
+    member_id: str,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.ADMIN_USERS)),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[dict[str, Any]]:
+    """Admin-only: remove a member from the active organisation."""
+    existing = repo.list_company_members(auth_ctx.company_id)
+    target = next(
+        (m for m in existing if str(m.get("id")) == member_id or str(m.get("user_id")) == member_id),
+        None,
+    )
+    if not target:
+        raise NotFoundError("Organisation member not found.")
+    if str(target.get("user_id")) == auth_ctx.user.user_id:
+        raise AppError("Admins cannot remove their own active membership.", status_code=400)
+
+    deleted = repo.delete_company_member(auth_ctx.company_id, member_id)
+    if not deleted:
+        raise NotFoundError("Organisation member not found.")
+    repo.log_audit(
+        user_id=auth_ctx.user.user_id,
+        company_id=auth_ctx.company_id,
+        action="admin_member_deleted",
+        resource_type="company_members",
+        resource_id=member_id,
+    )
+    return APIResponse(data={"deletedId": member_id})

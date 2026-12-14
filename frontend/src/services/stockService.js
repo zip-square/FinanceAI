@@ -57,11 +57,12 @@ export const stockService = {
     }
   },
 
-  async analyzeInvestedStocks({ holdings, question, fetchLiveQuotes = true }) {
+  async analyzeInvestedStocks({ holdings, question, language = 'English', fetchLiveQuotes = true }) {
     this.saveLocalHoldings(holdings);
     const res = await apiClient.post('/stocks/analyze', {
       holdings,
       question,
+      language,
       fetch_live_quotes: fetchLiveQuotes,
     });
     return res.data;

@@ -26,6 +26,7 @@ import {
 } from 'recharts';
 import { stockService } from '../../services/stockService';
 import { USE_MOCK_API } from '../../services/apiClient';
+import { useLanguage } from '../../context/LanguageContext';
 import { useAsync } from '../../hooks/useAsync';
 import LoadingState from '../../components/common/LoadingState';
 import ErrorState from '../../components/common/ErrorState';
@@ -42,6 +43,7 @@ const TIME_RANGES = [
 ];
 
 export default function StockAnalytics() {
+  const { language } = useLanguage();
   const [searchParams] = useSearchParams();
   const initialTicker = searchParams.get('ticker') || 'NVDA';
 
@@ -90,6 +92,7 @@ export default function StockAnalytics() {
         .analyzeInvestedStocks({
           holdings,
           question: analysisQuestion,
+          language,
           fetchLiveQuotes: true,
         })
         .then((res) => {
@@ -141,6 +144,7 @@ export default function StockAnalytics() {
       const res = await stockService.analyzeInvestedStocks({
         holdings,
         question: analysisQuestion,
+        language,
         fetchLiveQuotes: true,
       });
       setLiveResult(res);

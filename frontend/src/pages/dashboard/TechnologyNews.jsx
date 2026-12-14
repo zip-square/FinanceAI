@@ -11,31 +11,49 @@ import {
 } from 'lucide-react';
 import { newsService } from '../../services/newsService';
 import { USE_MOCK_API } from '../../services/apiClient';
+import { useLanguage } from '../../context/LanguageContext';
 import { NEWS_CATEGORIES } from '../../data/sampleData';
 import LoadingState from '../../components/common/LoadingState';
 import ErrorState from '../../components/common/ErrorState';
 import EmptyState from '../../components/common/EmptyState';
 
-function NewsVisualBanner({ category, accentColor = '#2563EB', compact = false }) {
+function NewsVisualBanner({ category, accentColor = '#2563EB', imageUrl = null, title = '', compact = false }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const showPhoto = Boolean(imageUrl && !imgFailed);
+
   return (
     <div
       className={`relative overflow-hidden flex items-end p-4 ${
-        compact ? 'h-32' : 'h-44 sm:h-52'
+        compact ? 'h-36' : 'h-48 sm:h-56'
       }`}
       style={{
-        background: `linear-gradient(135deg, #111D32 0%, ${accentColor}33 100%)`,
+        background: `linear-gradient(135deg, #0F172A 0%, ${accentColor}44 100%)`,
       }}
     >
-      <svg
-        className="absolute right-3 top-3 h-24 w-24 opacity-20 text-white"
-        viewBox="0 0 100 100"
-        fill="none"
-      >
-        <circle cx="50" cy="50" r="40" stroke="currentColor" strokeWidth="2" />
-        <path d="M20 60 L40 42 L58 55 L82 28" stroke="currentColor" strokeWidth="3" />
-      </svg>
+      {showPhoto ? (
+        <>
+          <img
+            src={imageUrl}
+            alt={title || category}
+            onError={() => setImgFailed(true)}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent" />
+        </>
+      ) : (
+        <svg
+          className="absolute right-3 top-3 h-24 w-24 opacity-25 text-white"
+          viewBox="0 0 100 100"
+          fill="none"
+        >
+          <circle cx="50" cy="50" r="40" stroke="currentColor" strokeWidth="2" />
+          <path d="M20 60 L40 42 L58 55 L82 28" stroke="currentColor" strokeWidth="3" />
+          <path d="M20 75 L45 62 L65 70 L85 45" stroke="currentColor" strokeWidth="2" opacity="0.6" />
+        </svg>
+      )}
       <span
-        className="relative z-10 inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold text-white"
+        className="relative z-10 inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold text-white shadow"
         style={{ backgroundColor: accentColor }}
       >
         {category}
@@ -54,6 +72,7 @@ const LIVE_NEWS_CATEGORIES = [
 ];
 
 export default function TechnologyNews() {
+  const { language } = useLanguage();
   const [category, setCategory] = useState('All');
   const [query, setQuery] = useState('');
   const [categories, setCategories] = useState(
@@ -93,7 +112,7 @@ export default function TechnologyNews() {
     setAiLoading(true);
     setAiError('');
     try {
-      const brief = await newsService.analyzeNewsWithGemini({ category, query });
+      const brief = await newsService.analyzeNewsWithGemini({ category, query, language });
       setAiBrief(brief);
     } catch (err) {
       setAiError(err.message || 'Gemini news brief failed.');
@@ -248,7 +267,12 @@ export default function TechnologyNews() {
                   className="enterprise-card overflow-hidden flex flex-col justify-between"
                 >
                   <div>
-                    <NewsVisualBanner category={item.category} accentColor={item.accentColor} />
+                    <NewsVisualBanner
+                      category={item.category}
+                      accentColor={item.accentColor}
+                      imageUrl={item.imageUrl}
+                      title={item.title}
+                    />
                     <div className="p-5">
                       <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
                         <span className="font-semibold text-[#2563EB]">
@@ -294,6 +318,8 @@ export default function TechnologyNews() {
                     <NewsVisualBanner
                       category={item.category}
                       accentColor={item.accentColor}
+                      imageUrl={item.imageUrl}
+                      title={item.title}
                       compact
                     />
                     <div className="p-5">
@@ -332,6 +358,8 @@ export default function TechnologyNews() {
             <NewsVisualBanner
               category={activeArticle.category}
               accentColor={activeArticle.accentColor}
+              imageUrl={activeArticle.imageUrl}
+              title={activeArticle.title}
               compact
             />
             <div className="p-6">

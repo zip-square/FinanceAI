@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, UserPlus, Edit2, Trash2, Eye } from 'lucide-react';
+import { Search, UserPlus, Edit2, Trash2, Eye, ShieldCheck, AlertCircle } from 'lucide-react';
 import { userService } from '../../services/userService';
 import { ROLES, ROLE_PERMISSIONS } from '../../data/mockUsers';
 import { useAsync } from '../../hooks/useAsync';
@@ -21,8 +21,9 @@ export default function UserManagement() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [actionError, setActionError] = useState('');
 
-  if (loading) return <LoadingState message="Loading user directory..." />;
+  if (loading) return <LoadingState message="Loading Admin User Management..." />;
   if (error) return <ErrorState message={error} onRetry={execute} />;
 
   const list = users || [];
@@ -38,39 +39,63 @@ export default function UserManagement() {
   });
 
   const handleSaveUser = async (payload) => {
-    if (editingUser) {
-      const updated = await userService.updateUser(editingUser.id, payload);
-      setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
-    } else {
-      const created = await userService.createUser(payload);
-      setUsers((prev) => [created, ...prev]);
+    setActionError('');
+    try {
+      if (editingUser) {
+        const updated = await userService.updateUser(editingUser.id, payload);
+        setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
+      } else {
+        const created = await userService.createUser(payload);
+        setUsers((prev) => [created, ...prev]);
+      }
+      setModalOpen(false);
+      setEditingUser(null);
+    } catch (err) {
+      setActionError(err.message || 'Admin user update failed.');
     }
-    setModalOpen(false);
-    setEditingUser(null);
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    await userService.deleteUser(deleteTarget.id);
-    setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id));
-    setDeleteTarget(null);
+    setActionError('');
+    try {
+      await userService.deleteUser(deleteTarget.id);
+      setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } catch (err) {
+      setActionError(err.message || 'Could not remove user.');
+      setDeleteTarget(null);
+    }
   };
 
   const handleToggleStatus = async (user) => {
-    const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active';
-    const updated = await userService.updateUser(user.id, { status: nextStatus });
-    setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+    setActionError('');
+    try {
+      const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active';
+      const updated = await userService.updateUser(user.id, { status: nextStatus });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+    } catch (err) {
+      setActionError(err.message || 'Could not update user status.');
+    }
   };
+
+  const activeCount = list.filter((u) => u.status === 'Active').length;
+  const adminCount = list.filter((u) => u.role === 'Admin').length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            User Management
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Admin User Management Dashboard
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#2563EB]/15 text-[#2563EB] px-2.5 py-0.5 text-xs font-semibold">
+              <ShieldCheck className="h-3.5 w-3.5" /> Admin Only
+            </span>
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Manage demonstration team members, roles, and active status.
+            Strictly restricted to organisation Admins — manage member access, RBAC roles, and active status.
           </p>
         </div>
 
@@ -82,9 +107,32 @@ export default function UserManagement() {
           className="btn-primary"
         >
           <UserPlus className="h-4 w-4" />
-          Add User
+          Add Member
         </button>
       </div>
+
+      {/* Admin Stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="enterprise-card p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Total Organisation Members</p>
+          <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{list.length}</p>
+        </div>
+        <div className="enterprise-card p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Active Members</p>
+          <p className="mt-1 text-2xl font-bold text-[#16A34A]">{activeCount}</p>
+        </div>
+        <div className="enterprise-card p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Admins / Owners</p>
+          <p className="mt-1 text-2xl font-bold text-[#2563EB]">{adminCount}</p>
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="flex items-center gap-2 rounded-lg border border-[#DC4545]/40 bg-[#DC4545]/10 px-4 py-3 text-sm text-[#DC4545]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="enterprise-card p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">

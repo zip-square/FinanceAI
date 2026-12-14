@@ -43,9 +43,10 @@ export const newsService = {
     return mockDelay({ items: filtered, categories: NEWS_CATEGORIES });
   },
 
-  async analyzeNewsWithGemini({ category = 'All', query = '' } = {}) {
+  async analyzeNewsWithGemini({ category = 'All', query = '', language = 'English' } = {}) {
     const resp = await apiClient.post('/news/analyze', {
       category,
+      language,
       query:
         query?.trim() ||
         'Summarize the biggest live technology stock market catalysts, tickers to watch, and risks today.',

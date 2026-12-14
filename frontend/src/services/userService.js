@@ -41,18 +41,35 @@ export const userService = {
   },
 
   async createUser(payload) {
+    if (!USE_MOCK_API) {
+      const res = await apiClient.post('/users', {
+        name: payload.name,
+        email: payload.email,
+        role: payload.role || 'Analyst',
+        status: payload.status || 'Active',
+      });
+      return res?.data;
+    }
     const users = readLocalUsers();
     const created = {
       ...payload,
       id: `usr-${Date.now()}`,
       joinedDate: new Date().toISOString().slice(0, 10),
-      lastActive: 'Added locally',
+      lastActive: 'Just created',
     };
     writeLocalUsers([created, ...users]);
     return mockDelay(created, 150);
   },
 
   async updateUser(id, payload) {
+    if (!USE_MOCK_API) {
+      const res = await apiClient.put(`/users/${id}`, {
+        role: payload.role,
+        status: payload.status,
+        email: payload.email,
+      });
+      return res?.data;
+    }
     const users = readLocalUsers();
     const updated = users.map((u) => (u.id === id ? { ...u, ...payload } : u));
     writeLocalUsers(updated);
@@ -60,6 +77,10 @@ export const userService = {
   },
 
   async deleteUser(id) {
+    if (!USE_MOCK_API) {
+      const res = await apiClient.delete(`/users/${id}`);
+      return res?.data;
+    }
     const users = readLocalUsers();
     const updated = users.filter((u) => u.id !== id);
     writeLocalUsers(updated);

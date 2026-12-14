@@ -267,6 +267,75 @@ class DataRepository:
             access_token=access_token,
         )
 
+    def list_company_members(
+        self, company_id: str, *, access_token: str | None = None
+    ) -> list[dict[str, Any]]:
+        return self._select_rows(
+            Tables.COMPANY_MEMBERS,
+            filters={"company_id": company_id},
+            order_by="created_at",
+            descending=False,
+            access_token=access_token,
+        )
+
+    def update_company_member(
+        self, company_id: str, member_id: str, updates: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        serialized = _serialize_record(updates)
+        if not self.uses_supabase:
+            with self._memory._lock:
+                for row in self._memory.tables[Tables.COMPANY_MEMBERS]:
+                    if row.get("company_id") == company_id and (
+                        row.get("id") == member_id or row.get("user_id") == member_id
+                    ):
+                        row.update(serialized)
+                        return dict(row)
+            return None
+
+        try:
+            resp = (
+                self._client()
+                .table(Tables.COMPANY_MEMBERS)
+                .update(serialized)
+                .eq("company_id", company_id)
+                .eq("id", member_id)
+                .execute()
+            )
+            data = resp.data or []
+            return dict(data[0]) if data else None
+        except Exception as exc:
+            logger.error("Supabase update failed on company_members: %s", type(exc).__name__)
+            raise ExternalServiceError("Database update failed on company_members.") from exc
+
+    def delete_company_member(self, company_id: str, member_id: str) -> bool:
+        if not self.uses_supabase:
+            with self._memory._lock:
+                rows = self._memory.tables[Tables.COMPANY_MEMBERS]
+                before = len(rows)
+                self._memory.tables[Tables.COMPANY_MEMBERS] = [
+                    r
+                    for r in rows
+                    if not (
+                        r.get("company_id") == company_id
+                        and (r.get("id") == member_id or r.get("user_id") == member_id)
+                    )
+                ]
+                return len(self._memory.tables[Tables.COMPANY_MEMBERS]) < before
+
+        try:
+            resp = (
+                self._client()
+                .table(Tables.COMPANY_MEMBERS)
+                .delete()
+                .eq("company_id", company_id)
+                .eq("id", member_id)
+                .execute()
+            )
+            return bool(resp.data)
+        except Exception as exc:
+            logger.error("Supabase delete failed on company_members: %s", type(exc).__name__)
+            raise ExternalServiceError("Database delete failed on company_members.") from exc
+
     def add_company_member(self, member: dict[str, Any]) -> dict[str, Any]:
         existing = self.get_membership(str(member["company_id"]), str(member["user_id"]))
         if existing:

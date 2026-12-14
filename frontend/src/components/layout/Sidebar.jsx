@@ -13,26 +13,28 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { USE_MOCK_API } from '../../services/apiClient';
 
 const MAJOR_INTELLIGENCE_ITEMS = [
-  { to: '/stocks', label: 'Stock Analysis', icon: TrendingUp },
-  { to: '/news', label: 'Technical News', icon: Newspaper },
-  { to: '/tech-growth', label: 'Technology Growth', icon: Cpu },
+  { to: '/stocks', labelKey: 'stockAnalysis', icon: TrendingUp },
+  { to: '/news', labelKey: 'technicalNews', icon: Newspaper },
+  { to: '/tech-growth', labelKey: 'technologyGrowth', icon: Cpu },
 ];
 
 const WORKSPACE_ITEMS = [
-  { to: '/dashboard', label: 'Overview Dashboard', icon: LayoutDashboard },
-  { to: '/garment-connect', label: 'Garment Connect', icon: Activity },
-  { to: '/companies', label: 'Company Intelligence', icon: Building2 },
-  { to: '/ai-insights', label: 'AI Insights', icon: Sparkles },
-  { to: '/reports', label: 'Charts & Reports', icon: FileBarChart2 },
-  { to: '/users', label: 'User Management', icon: Users, roles: ['Admin', 'Manager'] },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/dashboard', labelKey: 'overviewDashboard', icon: LayoutDashboard },
+  { to: '/garment-connect', labelKey: 'garmentConnect', icon: Activity },
+  { to: '/companies', labelKey: 'companyIntelligence', icon: Building2 },
+  { to: '/ai-insights', labelKey: 'aiInsights', icon: Sparkles },
+  { to: '/reports', labelKey: 'chartsReports', icon: FileBarChart2 },
+  { to: '/users', labelKey: 'userManagement', icon: Users, roles: ['Admin'] },
+  { to: '/settings', labelKey: 'settings', icon: Settings },
 ];
 
 export default function Sidebar({ mobileOpen, onClose }) {
   const { user } = useAuth();
+  const { t } = useLanguage();
 
   const visibleWorkspace = WORKSPACE_ITEMS.filter(
     (item) => !item.roles || item.roles.includes(user?.role)
@@ -54,7 +56,7 @@ export default function Sidebar({ mobileOpen, onClose }) {
         }
       >
         <Icon className="h-4 w-4 shrink-0" />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate">{t(item.labelKey)}</span>
       </NavLink>
     );
   };
@@ -87,14 +89,14 @@ export default function Sidebar({ mobileOpen, onClose }) {
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
         <div>
           <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#2563EB]">
-            Major Intelligence
+            {t('majorIntelligence')}
           </p>
           <div className="space-y-1">{MAJOR_INTELLIGENCE_ITEMS.map(renderLink)}</div>
         </div>
 
         <div>
           <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Platform Workspace
+            {t('platformWorkspace')}
           </p>
           <div className="space-y-1">{visibleWorkspace.map(renderLink)}</div>
         </div>

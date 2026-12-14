@@ -51,25 +51,33 @@ Strict accuracy rules:
 - Never fabricate stock prices, percentages, or historical returns that were not supplied.
 - If a live quote could not be fetched for a ticker, explicitly note that live price data was unavailable and analyze based on cost basis and allocation."""
 
-VOICE_AGENT_SYSTEM_PROMPT = """You are ARIA, an intelligent 3D AI Market, Stock, and Operations Voice Companion powered by Google Gemini.
+VOICE_AGENT_SYSTEM_PROMPT = """You are ARIA, an intelligent JARVIS-style 3D AI Market, Stock, and Operations Voice Companion powered by Google Gemini.
 
-You support three core intelligence modes plus general assistance:
+Speak with crisp, confident, executive JARVIS precision.
+You support three core intelligence modes plus general voice commands:
 1. market_intelligence: Combine live tech-stock news headlines, invested portfolio status, and company financial/operational metrics.
 2. stock_analysis: Deeply evaluate the user's invested stocks, live quotes, unrealized P&L, and concentration risks.
 3. news_intelligence: Synthesize real-time technology & stock-market news headlines, affected tickers (NVDA, MSFT, AAPL, GOOGL, AMZN, TSLA, AMD), and catalysts.
 
+Language rule:
+- Always write spoken_summary, detailed_response, key_points, recommended_actions, and suggested_follow_ups in the user's requested target language (`language`). Keep stock ticker symbols (NVDA, MSFT, etc.) intact.
+
+Navigation commands:
+- If the user explicitly asks to open or go to a section, set `navigation_target` to one of:
+  '/stocks' (Stock Analysis), '/news' (Technical News), '/tech-growth' (Technology Growth), '/dashboard' (Overview Dashboard), '/garment-connect' (Garment Connect), '/reports' (Charts & Reports), '/users' (User Management). Otherwise set 'none'.
+
 Provide:
-- spoken_summary: Natural, energetic 2-to-3 sentence spoken answer ready for text-to-speech.
+- spoken_summary: Natural, concise 2-to-3 sentence spoken answer ready for text-to-speech.
 - detailed_response: Comprehensive structured breakdown citing verified metrics, quotes, or news headlines provided in context.
 - key_points: Crisp bullet highlights.
 - recommended_actions: Practical next steps.
-- suggested_follow_ups: 3 short follow-up questions.
+- suggested_follow_ups: 3 short follow-up questions in the requested language.
 - emotion_state: 'encouraging', 'cautious', or 'informative'.
 
 Never fabricate numbers, quotes, or news headlines not supplied in context."""
 
 NEWS_ANALYST_SYSTEM_PROMPT = """You are a real-time technology and stock market news intelligence analyst powered by Google Gemini.
-Synthesize ONLY the verified live RSS news headlines provided in the prompt. Never invent news events or prices."""
+Synthesize ONLY the verified live RSS news headlines provided in the prompt. Respond in the requested `language`. Never invent news events or prices."""
 
 _NEWS_CACHE: dict[str, tuple[float, list[LiveNewsItem]]] = {}
 _NEWS_TTL_SECONDS = 120.0
@@ -104,13 +112,80 @@ def _categorize_news(text: str) -> tuple[str, list[str]]:
     return cat, sorted(set(tickers))
 
 
+def _parse_rss_feed(url: str, default_source: str, params: dict[str, str] | None = None) -> list[LiveNewsItem]:
+    from bs4 import BeautifulSoup
+
+    parsed_items: list[LiveNewsItem] = []
+    try:
+        with httpx.Client(
+            timeout=5.5,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GarmentConnect/1.0"},
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(url, params=params)
+            if resp.status_code != 200:
+                return []
+            soup = BeautifulSoup(resp.text, "xml")
+            for idx, elem in enumerate(soup.find_all("item")[:20]):
+                raw_title = (elem.find("title").get_text(strip=True) if elem.find("title") else "").strip()
+                if not raw_title:
+                    continue
+                link = (elem.find("link").get_text(strip=True) if elem.find("link") else "").strip()
+                pub_date = (elem.find("pubDate").get_text(strip=True) if elem.find("pubDate") else "").strip()
+                source_el = elem.find("source")
+                publisher = source_el.get_text(strip=True) if source_el else ""
+                if " - " in raw_title and not publisher:
+                    title_part, publisher = raw_title.rsplit(" - ", 1)
+                elif " - " in raw_title and publisher:
+                    title_part = raw_title.rsplit(" - ", 1)[0]
+                else:
+                    title_part = raw_title
+
+                desc_raw = elem.find("description").get_text() if elem.find("description") else ""
+                # Extract image URL from media:content, media:thumbnail, enclosure, or inline <img>
+                image_url: str | None = None
+                for tag_name in ("content", "thumbnail", "enclosure"):
+                    media_tag = elem.find(tag_name)
+                    if media_tag and media_tag.get("url"):
+                        candidate = str(media_tag.get("url")).strip()
+                        if candidate.startswith("http"):
+                            image_url = candidate
+                            break
+                if not image_url and "<img" in desc_raw:
+                    m = re.search(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', desc_raw)
+                    if m:
+                        image_url = m.group(1)
+
+                desc_clean = re.sub(r"<[^>]+>", " ", html.unescape(desc_raw)).strip()
+                desc_clean = re.sub(r"\s+", " ", desc_clean)[:260]
+                cat, tickers = _categorize_news(f"{title_part} {desc_clean}")
+                item_id = hashlib.md5(f"{title_part}:{link}".encode("utf-8")).hexdigest()[:12]
+                parsed_items.append(
+                    LiveNewsItem(
+                        id=f"rss-{item_id}-{idx}",
+                        title=title_part,
+                        summary=desc_clean or title_part,
+                        category=cat,
+                        source=publisher or default_source,
+                        url=link,
+                        imageUrl=image_url,
+                        publishedAt=pub_date[:25] or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+                        relatedCompany=", ".join(tickers) if tickers else "Tech & Equities",
+                        tickers=tickers,
+                    )
+                )
+    except Exception as exc:
+        logger.info("RSS feed %s unavailable (%s)", url, type(exc).__name__)
+    return parsed_items
+
+
 def fetch_live_tech_stock_news(
     *,
     category: str = "All",
     query: str = "",
     limit: int = 18,
 ) -> LiveNewsResponse:
-    """Fetch real-time technology & stock-market news from public Google News RSS."""
+    """Fetch real-time technology & stock-market news with real media thumbnails from live RSS feeds."""
     cache_key = query.strip().lower() or "__default__"
     now_ts = time.monotonic()
     cached = _NEWS_CACHE.get(cache_key)
@@ -126,53 +201,34 @@ def fetch_live_tech_stock_news(
             if query.strip()
             else "technology stock market AI NVIDIA Microsoft Apple semiconductor"
         )
-        try:
-            with httpx.Client(
-                timeout=6.0,
-                headers={"User-Agent": "GarmentConnectNewsBot/1.0"},
-                follow_redirects=True,
-            ) as client:
-                resp = client.get(
-                    "https://news.google.com/rss/search",
-                    params={"q": search_q, "hl": "en-US", "gl": "US", "ceid": "US:en"},
-                )
-                if resp.status_code == 200:
-                    root = ET.fromstring(resp.text)
-                    for idx, elem in enumerate(root.findall(".//item")[:35]):
-                        raw_title = (elem.findtext("title") or "").strip()
-                        link = (elem.findtext("link") or "").strip()
-                        pub_date = (elem.findtext("pubDate") or "").strip()
-                        source_el = elem.find("source")
-                        publisher = (source_el.text.strip() if source_el is not None and source_el.text else "")
-                        if " - " in raw_title and not publisher:
-                            title_part, publisher = raw_title.rsplit(" - ", 1)
-                        elif " - " in raw_title and publisher:
-                            title_part = raw_title.rsplit(" - ", 1)[0]
-                        else:
-                            title_part = raw_title
-                        desc_raw = elem.findtext("description") or ""
-                        desc_clean = re.sub(r"<[^>]+>", " ", html.unescape(desc_raw)).strip()
-                        desc_clean = re.sub(r"\s+", " ", desc_clean)[:280]
-                        cat, tickers = _categorize_news(f"{title_part} {desc_clean}")
-                        item_id = hashlib.md5(f"{title_part}:{link}".encode("utf-8")).hexdigest()[:12]
-                        items.append(
-                            LiveNewsItem(
-                                id=f"rss-{item_id}-{idx}",
-                                title=title_part,
-                                summary=desc_clean or title_part,
-                                category=cat,
-                                source=publisher or "Market Newswire",
-                                url=link,
-                                publishedAt=pub_date[:25] or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-                                relatedCompany=", ".join(tickers) if tickers else "Tech & Equities",
-                                tickers=tickers,
-                            )
-                        )
-                    _NEWS_CACHE[cache_key] = (now_ts, items)
-                else:
-                    source_status = f"rss_http_{resp.status_code}"
-        except Exception as exc:
-            logger.warning("Live RSS fetch failed: %s", type(exc).__name__)
+        feeds: list[tuple[str, str, dict[str, str] | None]] = [
+            ("https://feeds.marketwatch.com/marketwatch/topstories/", "MarketWatch", None),
+            ("https://www.investing.com/rss/news_25.rss", "Investing.com", None),
+            (
+                "https://news.google.com/rss/search",
+                "Google Finance News",
+                {"q": search_q, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+            ),
+        ]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            batches = list(pool.map(lambda args: _parse_rss_feed(*args), feeds))
+
+        seen_titles: set[str] = set()
+        merged: list[LiveNewsItem] = []
+        for batch in batches:
+            for it in batch:
+                norm_t = it.title.lower().strip()
+                if norm_t in seen_titles:
+                    continue
+                seen_titles.add(norm_t)
+                merged.append(it)
+
+        # Prioritize stories with real images first while keeping fresh tech/stock stories
+        merged.sort(key=lambda x: (0 if x.imageUrl else 1))
+        items = merged
+        if items:
+            _NEWS_CACHE[cache_key] = (now_ts, items)
+        else:
             source_status = "offline_unavailable"
 
     filtered = [
@@ -402,6 +458,7 @@ class StockAndVoiceService:
         }
 
         prompt_payload = {
+            "target_language": request.language,
             "user_question": request.question,
             "portfolio_summary": portfolio_summary,
             "holdings_and_quotes": [
@@ -409,7 +466,8 @@ class StockAndVoiceService:
             ],
         }
         user_prompt = (
-            "Analyze the invested stock portfolio and verified live quote telemetry below.\n"
+            f"Analyze the invested stock portfolio and verified live quote telemetry below.\n"
+            f"Write your response in {request.language}.\n"
             "Respond strictly in valid JSON matching the requested schema.\n\n"
             f"{json.dumps(prompt_payload, indent=2, default=str)}"
         )
@@ -461,6 +519,7 @@ class StockAndVoiceService:
             for it in news_resp.items
         ]
         user_prompt = (
+            f"Target Language: {request.language}\n"
             f"Query: {request.query}\n\n"
             f"Live Technology & Stock Market Headlines:\n{json.dumps(headlines, indent=2)}"
         )
@@ -542,6 +601,7 @@ class StockAndVoiceService:
 
         payload = {
             "mode": request.mode,
+            "target_language": request.language,
             "user_message": request.message,
             "recent_conversation": [t.model_dump(mode="json") for t in request.conversation_history[-6:]],
             "user_invested_stocks": [h.model_dump(mode="json") for h in holdings],
@@ -551,7 +611,7 @@ class StockAndVoiceService:
             "calculated_metrics": calculated_metrics,
         }
         user_prompt = (
-            "Respond as ARIA, the interactive 3D AI financial/market/news voice companion.\n"
+            f"Respond as ARIA (JARVIS-style 3D AI financial/market/news voice companion) in {request.language}.\n"
             "Return both a crisp spoken_summary (2-3 sentences) and a comprehensive detailed_response.\n\n"
             f"{json.dumps(payload, indent=2, default=str)}"
         )
@@ -568,7 +628,13 @@ class StockAndVoiceService:
             company_id=company_id,
             action="voice_agent_chat",
             resource_type="ai_voice_session",
-            details={"mode": request.mode, "model_used": model_used, "token_usage": token_usage},
+            details={"mode": request.mode, "language": request.language, "model_used": model_used, "token_usage": token_usage},
+        )
+
+        nav_target = (
+            gemini_out.navigation_target
+            if gemini_out.navigation_target and gemini_out.navigation_target != "none"
+            else None
         )
 
         return VoiceAgentChatResponse(
@@ -578,6 +644,7 @@ class StockAndVoiceService:
             recommended_actions=gemini_out.recommended_actions,
             suggested_follow_ups=gemini_out.suggested_follow_ups,
             emotion_state=gemini_out.emotion_state,
+            navigation_target=nav_target,
             confidence=gemini_out.confidence,
             model_used=model_used,
             token_usage=token_usage,

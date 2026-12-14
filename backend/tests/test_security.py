@@ -175,3 +175,47 @@ def test_bootstrap_org_for_new_authenticated_user(client: TestClient) -> None:
     assert resp2.status_code == 201
     assert resp2.json()["data"]["created"] is False
     assert resp2.json()["data"]["company_id"] == data["company_id"]
+
+
+def test_user_management_strictly_admin_only(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    viewer_headers: dict[str, str],
+    worker_headers: dict[str, str],
+) -> None:
+    # Non-admins cannot view or modify users
+    assert client.get("/api/v1/users", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/users", headers=worker_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/users",
+            headers=viewer_headers,
+            json={"email": "new@test.io", "role": "analyst"},
+        ).status_code
+        == 403
+    )
+
+    # Admin can list, add, update, and remove organisation members
+    list_resp = client.get("/api/v1/users", headers=admin_headers)
+    assert list_resp.status_code == 200
+    assert len(list_resp.json()["data"]) >= 1
+
+    add_resp = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={"name": "Priya Nair", "email": "priya@loomcraft.test", "role": "Analyst"},
+    )
+    assert add_resp.status_code == 201
+    member_id = add_resp.json()["data"]["id"]
+
+    upd_resp = client.put(
+        f"/api/v1/users/{member_id}",
+        headers=admin_headers,
+        json={"role": "Manager", "status": "Inactive"},
+    )
+    assert upd_resp.status_code == 200
+    assert upd_resp.json()["data"]["role"] == "Manager"
+    assert upd_resp.json()["data"]["status"] == "Inactive"
+
+    del_resp = client.delete(f"/api/v1/users/{member_id}", headers=admin_headers)
+    assert del_resp.status_code == 200

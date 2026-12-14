@@ -46,6 +46,7 @@ class StockAnalyzeRequest(BaseModel):
         min_length=3,
         max_length=2000,
     )
+    language: str = Field(default="English", max_length=40)
     fetch_live_quotes: bool = True
 
 
@@ -88,6 +89,7 @@ class VoiceChatTurn(BaseModel):
 class VoiceAgentChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     mode: Literal["general", "market_intelligence", "stock_analysis", "news_intelligence"] = "general"
+    language: str = Field(default="English", max_length=40)
     conversation_history: list[VoiceChatTurn] = Field(default_factory=list, max_length=12)
     holdings: list[StockHoldingInput] = Field(default_factory=list, max_length=20)
     include_company_context: bool = True
@@ -100,6 +102,7 @@ class LiveNewsItem(BaseModel):
     category: str
     source: str
     url: str
+    imageUrl: str | None = None
     publishedAt: str
     relatedCompany: str
     tickers: list[str] = Field(default_factory=list)
@@ -119,6 +122,7 @@ class NewsAnalyzeRequest(BaseModel):
         max_length=1000,
     )
     category: str = "All"
+    language: str = Field(default="English", max_length=40)
 
 
 class NewsAnalyzeResponse(BaseModel):
@@ -140,6 +144,16 @@ class VoiceAgentGeminiOutput(BaseModel):
     recommended_actions: list[str] = Field(default_factory=list)
     suggested_follow_ups: list[str] = Field(default_factory=list)
     emotion_state: Literal["informative", "encouraging", "cautious"] = "informative"
+    navigation_target: Literal[
+        "none",
+        "/stocks",
+        "/news",
+        "/tech-growth",
+        "/dashboard",
+        "/garment-connect",
+        "/reports",
+        "/users",
+    ] = "none"
     confidence: ConfidenceLevel = ConfidenceLevel.medium
 
 
@@ -150,6 +164,7 @@ class VoiceAgentChatResponse(BaseModel):
     recommended_actions: list[str] = Field(default_factory=list)
     suggested_follow_ups: list[str] = Field(default_factory=list)
     emotion_state: Literal["informative", "encouraging", "cautious"] = "informative"
+    navigation_target: str | None = None
     confidence: ConfidenceLevel = ConfidenceLevel.medium
     model_used: str
     token_usage: dict[str, int] = Field(default_factory=dict)

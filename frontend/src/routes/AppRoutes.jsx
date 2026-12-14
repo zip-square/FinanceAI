@@ -46,8 +46,8 @@ export default function AppRoutes() {
           <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<Settings />} />
 
-          {/* Role-restricted Demonstration Routes */}
-          <Route element={<ProtectedRoute allowedRoles={['Admin', 'Manager']} />}>
+          {/* Admin-only Route */}
+          <Route element={<ProtectedRoute allowedRoles={['Admin']} />}>
             <Route path="/users" element={<UserManagement />} />
             <Route path="/users/:id" element={<UserDetails />} />
           </Route>

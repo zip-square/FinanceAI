@@ -11,9 +11,11 @@ import {
   ChevronDown,
   TrendingUp,
   Mic,
+  Languages,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { COMPANIES, RECENT_COMPANY_UPDATES } from '../../data/sampleData';
 import { ROLE_PERMISSIONS } from '../../data/mockUsers';
 import { getInitials, formatCurrency, formatPercent } from '../../utils/formatters';
@@ -22,6 +24,7 @@ export default function Navbar({ onOpenMobileMenu, onOpenVoiceAgent }) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { language, setLanguage, languages } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -145,8 +148,24 @@ export default function Navbar({ onOpenMobileMenu, onOpenVoiceAgent }) {
         </div>
       </div>
 
-      {/* Right: Voice AI, Theme Switch, Notifications, User Profile Dropdown */}
+      {/* Right: Language Selector, Voice AI, Theme Switch, Notifications, User Profile Dropdown */}
       <div className="flex items-center gap-2 sm:gap-3">
+        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1220] px-2 py-1">
+          <Languages className="h-3.5 w-3.5 text-[#2563EB]" />
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            aria-label="Select Language"
+            className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+          >
+            {languages.map((l) => (
+              <option key={l.code} value={l.code} className="bg-white dark:bg-[#111D32]">
+                {l.native}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {onOpenVoiceAgent && (
           <button
             type="button"
