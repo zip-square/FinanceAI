@@ -175,7 +175,13 @@ class DataRepository:
             resp = query.execute()
             return list(resp.data or [])
         except Exception as exc:
-            logger.error("Supabase select failed on %s: %s", table, type(exc).__name__)
+            err_msg = str(getattr(exc, "message", None) or exc)
+            err_code = str(getattr(exc, "code", "") or "")
+            logger.error("Supabase select failed on %s (%s): %s", table, err_code or type(exc).__name__, err_msg)
+            if err_code == "PGRST205" or "schema cache" in err_msg.lower() or "does not exist" in err_msg.lower():
+                raise ExternalServiceError(
+                    f"Supabase table '{table}' is missing. Run backend/migrations/schema.sql in your Supabase SQL Editor."
+                ) from exc
             raise ExternalServiceError(f"Database query failed on {table}.") from exc
 
     def _insert_row(

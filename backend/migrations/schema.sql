@@ -400,7 +400,7 @@ CREATE POLICY companies_member_read ON public.companies
     FOR SELECT USING (public.is_company_member(id));
 
 CREATE POLICY company_members_self_or_org_read ON public.company_members
-    FOR SELECT USING (user_id = auth.uid() OR public.is_company_member(company_id));
+    FOR SELECT USING (user_id = auth.uid());
 
 CREATE POLICY org_isolation_uploaded_datasets ON public.uploaded_datasets
     FOR ALL USING (public.is_company_member(company_id));

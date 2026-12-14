@@ -75,12 +75,18 @@ class SupabaseManager:
                 detail="Connected to Supabase PostgreSQL.",
             )
         except Exception as exc:
-            logger.warning("Supabase health check failed: %s", type(exc).__name__)
+            err_msg = str(getattr(exc, "message", None) or exc)
+            err_code = str(getattr(exc, "code", "") or "")
+            logger.warning("Supabase health check failed (%s): %s", err_code or type(exc).__name__, err_msg)
+            if err_code == "PGRST205" or "schema cache" in err_msg.lower():
+                detail = "Supabase reachable, but schema tables are missing. Run backend/migrations/schema.sql in Supabase SQL Editor."
+            else:
+                detail = f"Supabase connectivity check failed: {type(exc).__name__}"
             return DatabaseHealth(
                 connected=False,
                 configured=True,
                 mode="supabase_postgres",
-                detail=f"Supabase connectivity check failed: {type(exc).__name__}",
+                detail=detail,
             )
 
 
