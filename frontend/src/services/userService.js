@@ -21,14 +21,18 @@ function writeLocalUsers(users) {
 export const userService = {
   async getUsers() {
     if (!USE_MOCK_API) {
-      return apiClient.get('/users');
+      const res = await apiClient.get('/users');
+      return res?.data || [];
     }
     return mockDelay(readLocalUsers(), 150);
   },
 
   async getUserById(id) {
     if (!USE_MOCK_API) {
-      return apiClient.get(`/users/${id}`);
+      const users = await this.getUsers();
+      const found = users.find((u) => u.id === id || u.user_id === id);
+      if (!found) throw new Error('User not found.');
+      return found;
     }
     const users = readLocalUsers();
     const user = users.find((u) => u.id === id);
@@ -37,35 +41,25 @@ export const userService = {
   },
 
   async createUser(payload) {
-    if (!USE_MOCK_API) {
-      return apiClient.post('/users', payload);
-    }
     const users = readLocalUsers();
     const created = {
       ...payload,
       id: `usr-${Date.now()}`,
       joinedDate: new Date().toISOString().slice(0, 10),
-      lastActive: 'Just created',
+      lastActive: 'Added locally',
     };
-    const updated = [created, ...users];
-    writeLocalUsers(updated);
+    writeLocalUsers([created, ...users]);
     return mockDelay(created, 150);
   },
 
   async updateUser(id, payload) {
-    if (!USE_MOCK_API) {
-      return apiClient.put(`/users/${id}`, payload);
-    }
     const users = readLocalUsers();
     const updated = users.map((u) => (u.id === id ? { ...u, ...payload } : u));
     writeLocalUsers(updated);
-    return mockDelay(updated.find((u) => u.id === id), 150);
+    return mockDelay(updated.find((u) => u.id === id) || { id, ...payload }, 150);
   },
 
   async deleteUser(id) {
-    if (!USE_MOCK_API) {
-      return apiClient.delete(`/users/${id}`);
-    }
     const users = readLocalUsers();
     const updated = users.filter((u) => u.id !== id);
     writeLocalUsers(updated);

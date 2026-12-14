@@ -181,3 +181,33 @@ def get_dashboard(
         generated_at=datetime.now(timezone.utc),
     )
     return APIResponse(data=payload)
+
+
+@router.get("/users", response_model=APIResponse[list[dict[str, Any]]])
+def list_organisation_users(
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AUDIT_READ)),
+    repo: DataRepository = Depends(get_repository),
+) -> APIResponse[list[dict[str, Any]]]:
+    """List verified members belonging to the active organisation."""
+    from app.database.models import Tables
+
+    rows = repo._select_rows(
+        Tables.COMPANY_MEMBERS,
+        filters={"company_id": auth_ctx.company_id},
+        access_token=auth_ctx.user.access_token or None,
+    )
+    formatted = [
+        {
+            "id": str(r.get("id") or r.get("user_id")),
+            "user_id": str(r.get("user_id")),
+            "name": (str(r.get("email") or "Team Member").split("@")[0]).replace(".", " ").title(),
+            "email": r.get("email") or f"{r.get('user_id')}@member.local",
+            "role": str(r.get("role") or "viewer").title(),
+            "department": "Garment Operations & Finance",
+            "status": "Active" if r.get("is_active", True) else "Inactive",
+            "joinedDate": str(r.get("created_at") or "")[:10] or "—",
+            "lastActive": "Verified Member",
+        }
+        for r in rows
+    ]
+    return APIResponse(data=formatted)

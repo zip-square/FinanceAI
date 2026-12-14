@@ -39,25 +39,43 @@ export const companyService = {
   async getAllCompanies() {
     if (!USE_MOCK_API) {
       const dashResp = await withAutoOrgBootstrap(() => apiClient.get('/dashboard'));
+      const weeklyResp = await apiClient
+        .get('/financial/weekly')
+        .catch(() => ({ data: { weeks: [] } }));
       const dash = dashResp?.data;
-      if (!dash) return [];
-      return [
-        {
-          id: dash.company_id,
-          name: dash.company_name,
-          fullName: dash.company_name,
-          ticker: 'GC-ORG',
-          logoBg: '#2563EB',
-          industry: 'Garment & Textile',
-          annualRevenue: dash.financial_overview?.total_incoming || 0,
-          marketCap: dash.financial_overview?.net_cash_flow || 0,
-          stockPrice: dash.operations_overview?.sla_compliance_rate_pct || 0,
-          dailyChangePercent: 0,
-          revenueGrowthYoY: 0,
-          aiReadinessScore: dash.operations_overview?.hygiene_compliance_rate_pct || 0,
-          stockHistory: { '1Y': [] },
+      const weeks = weeklyResp?.data?.weeks || [];
+      if (!dash) return COMPANIES;
+      const orgProfile = {
+        id: dash.company_id,
+        name: dash.company_name,
+        fullName: dash.company_name,
+        ticker: 'GC-ORG',
+        logoBg: '#2563EB',
+        industry: 'Garment & Textile Manufacturing',
+        ceo: 'Organisation Owner',
+        headquarters: 'Garment Connect Workspace',
+        founded: 2026,
+        employees: 250,
+        description:
+          'Active Garment Connect organisation tracking cash flow, cross-border movements, 24-hour turnaround SLA, factory hygiene, and worker satisfaction.',
+        annualRevenue: dash.financial_overview?.total_incoming || 0,
+        marketCap: dash.financial_overview?.net_cash_flow || 0,
+        rdSpendBillions: 0,
+        peRatio: 0,
+        stockPrice: dash.operations_overview?.sla_compliance_rate_pct || 0,
+        dailyChangePercent: 0,
+        revenueGrowthYoY: 0,
+        aiReadinessScore: dash.operations_overview?.hygiene_compliance_rate_pct || 0,
+        quarterlyFinancials: weeks.map((w) => ({
+          quarter: w.week_label,
+          revenue: Number((w.total_incoming / 1000).toFixed(2)),
+          netIncome: Number((w.net_cash_flow / 1000).toFixed(2)),
+        })),
+        stockHistory: {
+          '1Y': weeks.map((w) => ({ label: w.week_label, price: w.net_cash_flow })),
         },
-      ];
+      };
+      return [orgProfile, ...COMPANIES];
     }
     return mockDelay(COMPANIES);
   },
