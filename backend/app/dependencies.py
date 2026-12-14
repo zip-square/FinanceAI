@@ -26,6 +26,7 @@ from app.services.gemini_service import GeminiService
 from app.services.grants_service import GrantsService
 from app.services.operations_service import OperationsService
 from app.services.research_service import ResearchService
+from app.services.stock_service import StockAndVoiceService
 from app.utils.error_handlers import AuthenticationError
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -107,6 +108,25 @@ def get_grants_service(
     repo: DataRepository = Depends(get_repository),
 ) -> GrantsService:
     return GrantsService(repository=repo)
+
+
+@lru_cache(maxsize=1)
+def get_portfolio_store() -> dict:
+    return {}
+
+
+def get_stock_and_voice_service(
+    repo: DataRepository = Depends(get_repository),
+    context: ContextService = Depends(get_context_service),
+    gemini: GeminiService = Depends(get_gemini_service),
+    portfolio_store: dict = Depends(get_portfolio_store),
+) -> StockAndVoiceService:
+    return StockAndVoiceService(
+        repository=repo,
+        context_service=context,
+        gemini_service=gemini,
+        portfolio_store=portfolio_store,
+    )
 
 
 def get_jwt_verifier(settings: Settings = Depends(get_settings)) -> SupabaseJWTVerifier:

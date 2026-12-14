@@ -48,6 +48,7 @@ export function AuthProvider({ children }) {
         rememberMe,
         response.companyId || response.user?.companyId || null
       );
+      sessionStorage.setItem('garment_connect_voice_popup', '1');
       return response.user;
     } finally {
       setLoading(false);

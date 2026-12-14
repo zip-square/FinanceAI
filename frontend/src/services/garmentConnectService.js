@@ -81,4 +81,24 @@ export const garmentConnectService = {
     const res = await apiClient.get('/economic-indicators', { params });
     return res.data;
   },
+
+  async getStockPortfolio() {
+    const res = await apiClient.get('/stocks/portfolio');
+    return res.data;
+  },
+
+  async saveStockPortfolio(holdings) {
+    const res = await apiClient.put('/stocks/portfolio', holdings);
+    return res.data;
+  },
+
+  async analyzeInvestedStocks(payload) {
+    const res = await apiClient.post('/stocks/analyze', payload);
+    return res.data;
+  },
+
+  async voiceAgentChat(payload) {
+    const res = await apiClient.post('/voice-agent/chat', payload);
+    return res.data;
+  },
 };

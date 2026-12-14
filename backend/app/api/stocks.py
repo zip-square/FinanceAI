@@ -1,0 +1,71 @@
+"""Live Stock Portfolio Analysis and Interactive Gemini Voice Agent API routes."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+
+from app.dependencies import get_stock_and_voice_service, require_permission
+from app.schemas.common import APIResponse
+from app.schemas.stocks import (
+    StockAnalyzeRequest,
+    StockAnalyzeResponse,
+    StockHoldingInput,
+    VoiceAgentChatRequest,
+    VoiceAgentChatResponse,
+)
+from app.security.authorization import AuthorizedContext
+from app.security.permissions import Permission
+from app.services.stock_service import StockAndVoiceService
+
+router = APIRouter(tags=["Stocks & Voice AI"])
+
+
+@router.get("/stocks/portfolio", response_model=APIResponse[list[StockHoldingInput]])
+def get_invested_portfolio(
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.FINANCIAL_READ)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[list[StockHoldingInput]]:
+    """Retrieve the user's saved invested stock holdings."""
+    items = service.get_portfolio(auth_ctx.company_id, auth_ctx.user.user_id)
+    return APIResponse(data=[StockHoldingInput.model_validate(i) for i in items])
+
+
+@router.put("/stocks/portfolio", response_model=APIResponse[list[StockHoldingInput]])
+def save_invested_portfolio(
+    holdings: list[StockHoldingInput],
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AI_ANALYZE)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[list[StockHoldingInput]]:
+    """Save the user's invested stock holdings."""
+    saved = service.save_portfolio(auth_ctx.company_id, auth_ctx.user.user_id, holdings)
+    return APIResponse(data=[StockHoldingInput.model_validate(i) for i in saved])
+
+
+@router.post("/stocks/analyze", response_model=APIResponse[StockAnalyzeResponse])
+def analyze_invested_stocks(
+    payload: StockAnalyzeRequest,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AI_ANALYZE)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[StockAnalyzeResponse]:
+    """Fetch live public quotes for invested stocks and run Gemini AI portfolio analysis."""
+    result = service.analyze_portfolio(
+        company_id=auth_ctx.company_id,
+        user_id=auth_ctx.user.user_id,
+        request=payload,
+    )
+    return APIResponse(data=result)
+
+
+@router.post("/voice-agent/chat", response_model=APIResponse[VoiceAgentChatResponse])
+def chat_with_voice_agent(
+    payload: VoiceAgentChatRequest,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AI_ANALYZE)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[VoiceAgentChatResponse]:
+    """Interactive Gemini Voice AI endpoint returning spoken summary + detailed structured output."""
+    result = service.voice_chat(
+        company_id=auth_ctx.company_id,
+        user_id=auth_ctx.user.user_id,
+        request=payload,
+    )
+    return APIResponse(data=result)

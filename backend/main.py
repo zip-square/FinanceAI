@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import dashboard, decision_support, financial, grants, operations, research
+from app.api import dashboard, decision_support, financial, grants, operations, research, stocks
 from app.config import Settings, get_settings
 from app.database.supabase import SupabaseManager
 from app.dependencies import get_supabase_manager
@@ -119,6 +119,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(decision_support.router, prefix=api_prefix)
     app.include_router(research.router, prefix=api_prefix)
     app.include_router(grants.router, prefix=api_prefix)
+    app.include_router(stocks.router, prefix=api_prefix)
 
     return app
 
