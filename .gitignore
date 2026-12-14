@@ -9,5 +9,8 @@ __pycache__/
 .coverage
 data/*.db
 data/*.sqlite3
+**/data/*.db
+**/data/*.sqlite3
 reports/
+**/reports/
 *.log
