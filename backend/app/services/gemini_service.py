@@ -92,6 +92,34 @@ class GeminiService:
             or "timed out" in msg
         )
 
+    @staticmethod
+    def _is_model_not_found_error(exc: Exception) -> bool:
+        msg = str(exc).lower()
+        return "404" in msg or "not_found" in msg or "no longer available" in msg
+
+    @staticmethod
+    def _build_config(
+        *,
+        model: str,
+        system_prompt: str,
+        temperature: float,
+        max_output_tokens: int,
+        response_schema: type[SchemaT],
+        tools: Any,
+    ) -> types.GenerateContentConfig:
+        kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "response_mime_type": "application/json",
+            "response_schema": response_schema,
+            "tools": tools,
+        }
+        # Disable extended thinking on 2.5 flash models for fast interactive responses
+        if "2.5-flash" in model:
+            kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+        return types.GenerateContentConfig(**kwargs)
+
     def generate_structured(
         self,
         *,
@@ -103,97 +131,115 @@ class GeminiService:
         tool_handlers: dict[str, Callable[..., dict[str, Any]]] | None = None,
         tool_declarations: list[types.FunctionDeclaration] | None = None,
     ) -> tuple[SchemaT, dict[str, int], str]:
-        """Call Gemini with structured JSON schema output, optional function calling, retries, and validation."""
+        """Call Gemini with structured JSON schema output, fast model fallback, retries, and validation."""
         client = self._get_client()
 
         tools = [types.Tool(function_declarations=tool_declarations)] if tool_declarations else None
 
-        config = types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=temperature,
-            max_output_tokens=max_output_tokens,
-            response_mime_type="application/json",
-            response_schema=response_schema,
-            tools=tools,
-        )
+        candidate_models: list[str] = [self.model_name]
+        for fb in ("gemini-3.1-flash-lite", "gemini-2.5-flash"):
+            if fb not in candidate_models:
+                candidate_models.append(fb)
 
         contents: Any = user_prompt
         last_exc: Exception | None = None
         response: Any = None
+        active_model = self.model_name
         total_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-        for attempt in range(1, self._settings.GEMINI_MAX_RETRIES + 1):
-            try:
-                response = client.models.generate_content(
-                    model=self.model_name,
-                    contents=contents,
-                    config=config,
-                )
-                usage = self._extract_token_usage(response)
-                for k in total_usage:
-                    total_usage[k] += usage[k]
+        for model_idx, candidate_model in enumerate(candidate_models):
+            active_model = candidate_model
+            config = self._build_config(
+                model=candidate_model,
+                system_prompt=system_prompt,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                response_schema=response_schema,
+                tools=tools,
+            )
+            model_not_found = False
 
-                # Handle optional function-calling turn if Gemini requests a tool call
-                function_calls = getattr(response, "function_calls", None) or []
-                if function_calls and tool_handlers:
-                    tool_responses = []
-                    for fc in function_calls:
-                        fn_name = getattr(fc, "name", "")
-                        fn_args = dict(getattr(fc, "args", {}) or {})
-                        handler = tool_handlers.get(fn_name)
-                        if handler is None:
-                            result_payload = {"error": f"Unknown tool: {fn_name}"}
-                        else:
-                            result_payload = handler(**fn_args)
-                        tool_responses.append(
-                            types.Part.from_function_response(
-                                name=fn_name,
-                                response=result_payload,
-                            )
-                        )
-                    follow_up_contents = [
-                        types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)]),
-                        response.candidates[0].content,
-                        types.Content(role="user", parts=tool_responses),
-                    ]
+            for attempt in range(1, self._settings.GEMINI_MAX_RETRIES + 1):
+                try:
                     response = client.models.generate_content(
-                        model=self.model_name,
-                        contents=follow_up_contents,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            temperature=temperature,
-                            max_output_tokens=max_output_tokens,
-                            response_mime_type="application/json",
-                            response_schema=response_schema,
-                        ),
+                        model=candidate_model,
+                        contents=contents,
+                        config=config,
                     )
-                    usage2 = self._extract_token_usage(response)
+                    usage = self._extract_token_usage(response)
                     for k in total_usage:
-                        total_usage[k] += usage2[k]
-                break
-            except Exception as exc:
-                last_exc = exc
-                logger.warning(
-                    "Gemini call attempt %d/%d failed (%s)",
-                    attempt,
-                    self._settings.GEMINI_MAX_RETRIES,
-                    type(exc).__name__,
-                )
-                if not self._is_transient_error(exc) or attempt >= self._settings.GEMINI_MAX_RETRIES:
-                    if self._is_rate_limit_error(exc):
-                        raise RateLimitError(
-                            "Gemini AI rate limit reached. Please try again shortly."
+                        total_usage[k] += usage[k]
+
+                    function_calls = getattr(response, "function_calls", None) or []
+                    if function_calls and tool_handlers:
+                        tool_responses = []
+                        for fc in function_calls:
+                            fn_name = getattr(fc, "name", "")
+                            fn_args = dict(getattr(fc, "args", {}) or {})
+                            handler = tool_handlers.get(fn_name)
+                            if handler is None:
+                                result_payload = {"error": f"Unknown tool: {fn_name}"}
+                            else:
+                                result_payload = handler(**fn_args)
+                            tool_responses.append(
+                                types.Part.from_function_response(
+                                    name=fn_name,
+                                    response=result_payload,
+                                )
+                            )
+                        follow_up_contents = [
+                            types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)]),
+                            response.candidates[0].content,
+                            types.Content(role="user", parts=tool_responses),
+                        ]
+                        response = client.models.generate_content(
+                            model=candidate_model,
+                            contents=follow_up_contents,
+                            config=self._build_config(
+                                model=candidate_model,
+                                system_prompt=system_prompt,
+                                temperature=temperature,
+                                max_output_tokens=max_output_tokens,
+                                response_schema=response_schema,
+                                tools=None,
+                            ),
+                        )
+                        usage2 = self._extract_token_usage(response)
+                        for k in total_usage:
+                            total_usage[k] += usage2[k]
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning(
+                        "Gemini call model=%s attempt %d/%d failed (%s)",
+                        candidate_model,
+                        attempt,
+                        self._settings.GEMINI_MAX_RETRIES,
+                        type(exc).__name__,
+                    )
+                    if self._is_model_not_found_error(exc) and model_idx < len(candidate_models) - 1:
+                        model_not_found = True
+                        break
+                    if not self._is_transient_error(exc) or attempt >= self._settings.GEMINI_MAX_RETRIES:
+                        if self._is_rate_limit_error(exc):
+                            raise RateLimitError(
+                                "Gemini AI rate limit reached. Please try again shortly."
+                            ) from exc
+                        raise ExternalServiceError(
+                            "Gemini AI analysis request failed."
                         ) from exc
-                    raise ExternalServiceError(
-                        "Gemini AI analysis request failed."
-                    ) from exc
-                time.sleep(min(2 ** (attempt - 1), 4))
+                    time.sleep(min(2 ** (attempt - 1), 2))
+
+            if response is not None:
+                break
+            if not model_not_found:
+                break
 
         if response is None:
             raise ExternalServiceError("Gemini AI returned no response.") from last_exc
 
         parsed = self._parse_response(response, response_schema)
-        return parsed, total_usage, self.model_name
+        return parsed, total_usage, active_model
 
     @staticmethod
     def _parse_response(response: Any, response_schema: type[SchemaT]) -> SchemaT:

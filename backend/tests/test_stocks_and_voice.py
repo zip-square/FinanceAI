@@ -126,7 +126,7 @@ def test_stock_portfolio_persistence_and_gemini_analysis(
     voice_resp = client.post(
         "/api/v1/voice-agent/chat",
         headers=admin_headers,
-        json={"message": "How are my invested stocks doing?"},
+        json={"message": "How are my invested stocks doing?", "mode": "stock_analysis"},
     )
     assert voice_resp.status_code == 200
     v = voice_resp.json()["data"]
@@ -135,3 +135,73 @@ def test_stock_portfolio_persistence_and_gemini_analysis(
     assert "NVDA" in v["spoken_summary"]
     assert "Detailed Gemini response" in v["detailed_response"]
     assert len(v["suggested_follow_ups"]) >= 1
+
+
+def test_live_tech_stock_news_and_gemini_news_analyze(
+    client: TestClient, admin_headers: dict[str, str], monkeypatch
+) -> None:
+    from datetime import datetime, timezone
+    from app.schemas.stocks import LiveNewsItem, LiveNewsResponse
+
+    fake_news = LiveNewsResponse(
+        items=[
+            LiveNewsItem(
+                id="rss-1",
+                title="NVIDIA unveils next-gen AI inference chips boosting semiconductor stocks",
+                summary="NVDA leads tech rally alongside MSFT cloud AI demand.",
+                category="AI & Semiconductors",
+                source="Reuters",
+                url="https://example.com/nvda-chips",
+                publishedAt="2026-12-14",
+                relatedCompany="NVDA, MSFT",
+                tickers=["NVDA", "MSFT"],
+            )
+        ],
+        categories=["All", "AI & Semiconductors"],
+        source_status="mock_rss",
+        fetched_at=datetime.now(timezone.utc),
+    )
+    monkeypatch.setattr("app.api.stocks.fetch_live_tech_stock_news", lambda **kw: fake_news)
+    monkeypatch.setattr("app.services.stock_service.fetch_live_tech_stock_news", lambda **kw: fake_news)
+
+    live_resp = client.get("/api/v1/news/live", headers=admin_headers)
+    assert live_resp.status_code == 200
+    assert len(live_resp.json()["data"]["items"]) == 1
+    assert "NVDA" in live_resp.json()["data"]["items"][0]["tickers"]
+
+    app = client.app
+    from app.config import get_settings
+    from app.dependencies import get_repository
+    from app.services.context_service import ContextService
+
+    class _FakeNewsGemini:
+        def generate_structured(self, *, system_prompt, user_prompt, response_schema, **kwargs):
+            return (
+                response_schema(
+                    summary="Semiconductor and cloud AI headlines remain the primary tech market catalyst.",
+                    market_impact=["NVDA and MSFT highlighted in AI chip demand coverage."],
+                    tickers_to_watch=["NVDA", "MSFT"],
+                    risks=["Supply chain tightness"],
+                    confidence="medium",
+                ),
+                {"prompt_tokens": 50, "completion_tokens": 45, "total_tokens": 95},
+                "gemini-3.1-flash-lite",
+            )
+
+    repo = app.dependency_overrides[get_repository]()
+    app.dependency_overrides[get_stock_and_voice_service] = lambda: StockAndVoiceService(
+        repository=repo,
+        context_service=ContextService(repository=repo, settings=get_settings()),
+        gemini_service=_FakeNewsGemini(),
+    )
+
+    ana_resp = client.post(
+        "/api/v1/news/analyze",
+        headers=admin_headers,
+        json={"query": "Top AI stock news today", "category": "All"},
+    )
+    assert ana_resp.status_code == 200
+    data = ana_resp.json()["data"]
+    assert data["articles_analyzed"] == 1
+    assert "NVDA" in data["tickers_to_watch"]
+    assert data["model_used"] == "gemini-3.1-flash-lite"

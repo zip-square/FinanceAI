@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.dependencies import get_stock_and_voice_service, require_permission
 from app.schemas.common import APIResponse
 from app.schemas.stocks import (
+    LiveNewsResponse,
+    NewsAnalyzeRequest,
+    NewsAnalyzeResponse,
     StockAnalyzeRequest,
     StockAnalyzeResponse,
     StockHoldingInput,
@@ -15,9 +18,9 @@ from app.schemas.stocks import (
 )
 from app.security.authorization import AuthorizedContext
 from app.security.permissions import Permission
-from app.services.stock_service import StockAndVoiceService
+from app.services.stock_service import StockAndVoiceService, fetch_live_tech_stock_news
 
-router = APIRouter(tags=["Stocks & Voice AI"])
+router = APIRouter(tags=["Stocks, Live News & Voice AI"])
 
 
 @router.get("/stocks/portfolio", response_model=APIResponse[list[StockHoldingInput]])
@@ -64,6 +67,32 @@ def chat_with_voice_agent(
 ) -> APIResponse[VoiceAgentChatResponse]:
     """Interactive Gemini Voice AI endpoint returning spoken summary + detailed structured output."""
     result = service.voice_chat(
+        company_id=auth_ctx.company_id,
+        user_id=auth_ctx.user.user_id,
+        request=payload,
+    )
+    return APIResponse(data=result)
+
+
+@router.get("/news/live", response_model=APIResponse[LiveNewsResponse])
+def get_live_tech_stock_news(
+    category: str = Query(default="All"),
+    q: str = Query(default=""),
+    limit: int = Query(default=18, ge=1, le=35),
+    _auth_ctx: AuthorizedContext = Depends(require_permission(Permission.INTELLIGENCE_READ)),
+) -> APIResponse[LiveNewsResponse]:
+    """Fetch real-time technology and stock market news from live RSS feeds."""
+    return APIResponse(data=fetch_live_tech_stock_news(category=category, query=q, limit=limit))
+
+
+@router.post("/news/analyze", response_model=APIResponse[NewsAnalyzeResponse])
+def analyze_live_tech_stock_news(
+    payload: NewsAnalyzeRequest,
+    auth_ctx: AuthorizedContext = Depends(require_permission(Permission.AI_ANALYZE)),
+    service: StockAndVoiceService = Depends(get_stock_and_voice_service),
+) -> APIResponse[NewsAnalyzeResponse]:
+    """Summarize and interpret live technology & stock-market news using Google Gemini."""
+    result = service.analyze_live_news(
         company_id=auth_ctx.company_id,
         user_id=auth_ctx.user.user_id,
         request=payload,

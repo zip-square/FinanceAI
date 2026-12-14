@@ -1,36 +1,32 @@
 import apiClient, { USE_MOCK_API, mockDelay } from './apiClient';
 import { TECHNOLOGY_NEWS, NEWS_CATEGORIES } from '../data/sampleData';
 
+const CATEGORY_COLORS = {
+  'AI & Semiconductors': '#2563EB',
+  'Cloud & Enterprise': '#0EA5E9',
+  'Market Movers': '#16A34A',
+  'EV & Robotics': '#A855F7',
+  'Garment & Supply Tech': '#F59E0B',
+};
+
 export const newsService = {
   async getNews({ category = 'All', query = '' } = {}) {
     if (!USE_MOCK_API) {
-      const params = category && category !== 'All' ? { category } : {};
-      const resp = await apiClient.get('/research/updates', { params });
-      const updates = resp?.data?.updates || [];
-      const q = query.trim().toLowerCase();
-      const items = updates
-        .map((u) => ({
-          id: u.id,
-          title: u.title,
-          summary: u.summary,
-          category: u.category || 'Research',
-          source: u.source_name || 'Verified Source',
-          url: u.source_url,
-          publishedAt: u.published_at,
-          relatedCompany: u.relevance_to_garments || 'Garment & Textile Sector',
-          isSampleData: Boolean(u.is_sample_data),
-        }))
-        .filter(
-          (item) =>
-            !q ||
-            item.title.toLowerCase().includes(q) ||
-            item.summary.toLowerCase().includes(q)
-        );
-      const cats = ['All', ...new Set(items.map((i) => i.category))];
+      const resp = await apiClient.get('/news/live', {
+        params: { category, q: query, limit: 18 },
+      });
+      const payload = resp?.data || {};
+      const items = (payload.items || []).map((item, idx) => ({
+        ...item,
+        featured: idx < 2,
+        readTime: 'Live Market RSS',
+        accentColor: CATEGORY_COLORS[item.category] || '#2563EB',
+        content: `${item.summary} (Source: ${item.source} • Related: ${item.relatedCompany})`,
+      }));
       return {
         items,
-        categories: cats,
-        dataNotice: resp?.data?.data_notice,
+        categories: payload.categories || NEWS_CATEGORIES,
+        sourceStatus: payload.source_status,
       };
     }
 
@@ -45,5 +41,15 @@ export const newsService = {
       return matchCat && matchQuery;
     });
     return mockDelay({ items: filtered, categories: NEWS_CATEGORIES });
+  },
+
+  async analyzeNewsWithGemini({ category = 'All', query = '' } = {}) {
+    const resp = await apiClient.post('/news/analyze', {
+      category,
+      query:
+        query?.trim() ||
+        'Summarize the biggest live technology stock market catalysts, tickers to watch, and risks today.',
+    });
+    return resp?.data;
   },
 };

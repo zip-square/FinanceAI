@@ -29,9 +29,9 @@ class Settings(BaseSettings):
 
     # Gemini AI configuration
     GEMINI_API_KEY: SecretStr | None = Field(default=None)
-    GEMINI_MODEL: str = Field(default="gemini-2.5-flash", min_length=1)
-    GEMINI_TIMEOUT_SECONDS: int = Field(default=30, ge=5, le=120)
-    GEMINI_MAX_RETRIES: int = Field(default=3, ge=1, le=5)
+    GEMINI_MODEL: str = Field(default="gemini-3.1-flash-lite", min_length=1)
+    GEMINI_TIMEOUT_SECONDS: int = Field(default=15, ge=5, le=120)
+    GEMINI_MAX_RETRIES: int = Field(default=2, ge=1, le=5)
     GEMINI_MAX_CONTEXT_CHARS: int = Field(default=24000, ge=2000, le=120000)
 
     # Supabase configuration

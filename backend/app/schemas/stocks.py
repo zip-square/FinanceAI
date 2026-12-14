@@ -87,9 +87,50 @@ class VoiceChatTurn(BaseModel):
 
 class VoiceAgentChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    mode: Literal["general", "market_intelligence", "stock_analysis", "news_intelligence"] = "general"
     conversation_history: list[VoiceChatTurn] = Field(default_factory=list, max_length=12)
     holdings: list[StockHoldingInput] = Field(default_factory=list, max_length=20)
     include_company_context: bool = True
+
+
+class LiveNewsItem(BaseModel):
+    id: str
+    title: str
+    summary: str
+    category: str
+    source: str
+    url: str
+    publishedAt: str
+    relatedCompany: str
+    tickers: list[str] = Field(default_factory=list)
+
+
+class LiveNewsResponse(BaseModel):
+    items: list[LiveNewsItem]
+    categories: list[str]
+    source_status: str
+    fetched_at: datetime
+
+
+class NewsAnalyzeRequest(BaseModel):
+    query: str = Field(
+        default="Summarize the biggest technology stock market news catalysts and risks today.",
+        min_length=3,
+        max_length=1000,
+    )
+    category: str = "All"
+
+
+class NewsAnalyzeResponse(BaseModel):
+    summary: str
+    market_impact: list[str] = Field(default_factory=list)
+    tickers_to_watch: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+    confidence: ConfidenceLevel = ConfidenceLevel.medium
+    model_used: str
+    token_usage: dict[str, int] = Field(default_factory=dict)
+    articles_analyzed: int = 0
+    analyzed_at: datetime
 
 
 class VoiceAgentGeminiOutput(BaseModel):

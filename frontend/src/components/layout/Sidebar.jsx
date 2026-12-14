@@ -15,13 +15,16 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { USE_MOCK_API } from '../../services/apiClient';
 
-const NAV_ITEMS = [
+const MAJOR_INTELLIGENCE_ITEMS = [
+  { to: '/stocks', label: 'Stock Analysis', icon: TrendingUp },
+  { to: '/news', label: 'Technical News', icon: Newspaper },
+  { to: '/tech-growth', label: 'Technology Growth', icon: Cpu },
+];
+
+const WORKSPACE_ITEMS = [
   { to: '/dashboard', label: 'Overview Dashboard', icon: LayoutDashboard },
   { to: '/garment-connect', label: 'Garment Connect', icon: Activity },
-  { to: '/stocks', label: 'Stock Analytics', icon: TrendingUp },
   { to: '/companies', label: 'Company Intelligence', icon: Building2 },
-  { to: '/news', label: 'Technology News', icon: Newspaper },
-  { to: '/tech-growth', label: 'Technology Growth', icon: Cpu },
   { to: '/ai-insights', label: 'AI Insights', icon: Sparkles },
   { to: '/reports', label: 'Charts & Reports', icon: FileBarChart2 },
   { to: '/users', label: 'User Management', icon: Users, roles: ['Admin', 'Manager'] },
@@ -31,9 +34,30 @@ const NAV_ITEMS = [
 export default function Sidebar({ mobileOpen, onClose }) {
   const { user } = useAuth();
 
-  const visibleItems = NAV_ITEMS.filter(
+  const visibleWorkspace = WORKSPACE_ITEMS.filter(
     (item) => !item.roles || item.roles.includes(user?.role)
   );
+
+  const renderLink = (item) => {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        onClick={onClose}
+        className={({ isActive }) =>
+          `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+            isActive
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16243A] hover:text-slate-900 dark:hover:text-white'
+          }`
+        }
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </NavLink>
+    );
+  };
 
   const navContent = (
     <div className="flex h-full flex-col bg-white dark:bg-[#111D32] border-r border-slate-200 dark:border-slate-800 w-64">
@@ -60,27 +84,20 @@ export default function Sidebar({ mobileOpen, onClose }) {
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {visibleItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              onClick={onClose}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-[#2563EB] text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16243A] hover:text-slate-900 dark:hover:text-white'
-                }`
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </NavLink>
-          );
-        })}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+        <div>
+          <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#2563EB]">
+            Major Intelligence
+          </p>
+          <div className="space-y-1">{MAJOR_INTELLIGENCE_ITEMS.map(renderLink)}</div>
+        </div>
+
+        <div>
+          <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Platform Workspace
+          </p>
+          <div className="space-y-1">{visibleWorkspace.map(renderLink)}</div>
+        </div>
       </nav>
 
       <div className="p-4 border-t border-slate-200 dark:border-slate-800">
@@ -89,7 +106,7 @@ export default function Sidebar({ mobileOpen, onClose }) {
             Role: {user?.role || 'Guest'}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {USE_MOCK_API ? 'Demo Frontend Mode • Mock Data' : 'Live FastAPI + Supabase Mode'}
+            {USE_MOCK_API ? 'Demo Frontend Mode • Mock Data' : 'Live Gemini + FastAPI Mode'}
           </p>
         </div>
       </div>
@@ -98,10 +115,8 @@ export default function Sidebar({ mobileOpen, onClose }) {
 
   return (
     <>
-      {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:block shrink-0">{navContent}</aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
